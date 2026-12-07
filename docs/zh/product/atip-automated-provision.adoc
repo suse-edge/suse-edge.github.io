@@ -1,8 +1,8 @@
 [#atip-automated-provisioning]
+[revdate="2026-05-27"]
+[description="Learn how to fully automate downstream cluster provisioning using directed network provisioning with SUSE Telco Cloud"]
 = 全自动定向网络配置
-:revdate: 2026-05-27
 :revnumber: 3.7
-:page-revdate: {revdate}
 :experimental:
 
 
@@ -220,7 +220,7 @@ cp sriov-auto-filler.sh /opt/sriov/sriov-auto-filler.sh
 
 [NOTE]
 ====
-使用相同的方法添加您自己的自定义脚本，以便在置备过程中执行。
+使用相同的方法添加您自己的自定义脚本，以便在配置过程中执行。
 有关详细信息，请访问 <<quickstart-eib>>。
 
 ====
@@ -260,8 +260,10 @@ operatingSystem:
       - dpdk          # TelCo Core-Network UserPlane (5G UPF) and RAN UserPlane (gNB: DU and CU-UP) - category: runtime
       - dpdk-tools    # TelCo Core-Network UserPlane (5G UPF) and RAN UserPlane (gNB: DU and CU-UP) - category: testing/utils
       - libdpdk-25    # TelCo Core-Network UserPlane (5G UPF) and RAN UserPlane (gNB: DU and CU-UP) - category: runtime
+      - rdma-core     # TelCo Core-Network UserPlane (5G UPF) and RAN UserPlane (gNB: DU and CU-UP) [required for DPDK support in Mellanox NICs] - category: runtime
       - pf-bb-config  # TelCo RAN (gNB: DU) - category: config.
       - open-iscsi    # Non Telco specific (required by SUSE Storage/Longhorn) - category: runtime
+      - nfs-client    # Non Telco specific (required to support access to SUSE Storage/Longhorn RWX Persistent Volumes) - category: runtime
       - tuned         # Non Telco specific (linux tuning) - category: config.
       - cpupower      # Non Telco specific (linux tuning - CPU power related settings) - category: config.
       - rt-tests      # Non Telco specific (RT scheduler-latency testing) - category: testing/utils
@@ -411,6 +413,13 @@ podman run --rm --privileged -it -v $PWD:/eib \
 * `custom/files` 目录包含在镜像创建过程中需要复制到镜像中的 `rke2` 和 `cni` 镜像。此外，还可以包含可选的 `performance-settings.sh` 和 `sriov-auto-filler.sh` 文件。
 * `os-files` 文件夹包含必要的配置文件，用于在每个节点启动时加载带有所需选项的 `sctp` 和 `vfio-pci` 内核模块。
 
+[NOTE]
+====
+RKE2 将用于隔离环境的镜像发布为单独的 tar 包。All-in-One `rke2-images.linux-amd64.tar.zst` 软件包仅包含核心镜像和 Canal 镜像，不包含 Cilium 或 Multus。请改为将 `rke2-images-core` tar 包与 CNI 专用的 tar 包一起加载。
+
+本文档使用 Cilium 和 Multus，因此将 `core`、`cilium` 和 `multus` 这三个 tar 包以及 `rke2.linux-amd64.tar.gz`（RKE2 二进制文件）放在 `custom/files` 中。如果您使用 Calico 而不是 Cilium，请加载 `rke2-images-calico` tar 包，而不是 Cilium 的 tar 包。
+====
+
 [,console,subs="attributes"]
 ----
 ├── downstream-cluster-airgap-config.yaml
@@ -419,11 +428,10 @@ podman run --rm --privileged -it -v $PWD:/eib \
 ├── custom
 │   ├── files
 │   │   ├── install.sh
-│   │   ├── rke2-images-cilium.linux-amd64.tar.zst
 │   │   ├── rke2-images-core.linux-amd64.tar.zst
+│   │   ├── rke2-images-cilium.linux-amd64.tar.zst
 │   │   ├── rke2-images-multus.linux-amd64.tar.zst
-│   │   ├── rke2-images.linux-amd64.tar.zst
-│   │   ├── rke2.linux-amd64.tar.zst
+│   │   ├── rke2.linux-amd64.tar.gz
 │   │   ├── sha256sum-amd64.txt
 │   │   ├── performance-settings.sh
 │   │   └── sriov-auto-filler.sh
@@ -443,7 +451,7 @@ podman run --rm --privileged -it -v $PWD:/eib \
             └── vfio-pci.conf
 ----
 
-==== 下游集群镜像定义文件
+==== 下游集群映像定义文件
 
 `downstream-cluster-airgap-config.yaml` 文件是下游集群镜像的主要配置文件，其内容已在前面的 xref:add-telco-feature-eib[章节] 中进行了描述。
 
@@ -794,10 +802,11 @@ metadata:
   }
 spec:
   machineTemplate:
-  infrastructureRef:
-    apiGroup: infrastructure.cluster.x-k8s.io
-    kind: Metal3MachineTemplate
-    name: single-node-cluster-controlplane
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: Metal3MachineTemplate
+        name: single-node-cluster-controlplane
   replicas: 1
   version: $\{RKE2_VERSION}
   rolloutStrategy:
@@ -1151,10 +1160,12 @@ metadata:
     rke2.controlplane.cluster.x-k8s.io/load-balancer-exclusion: "true"
   }
 spec:
-  infrastructureRef:
-    apiGroup: infrastructure.cluster.x-k8s.io
-    kind: Metal3MachineTemplate
-    name: multinode-cluster-controlplane
+  machineTemplate:
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: Metal3MachineTemplate
+        name: multinode-cluster-controlplane
   replicas: 3
   version: $\{RKE2_VERSION}
   rolloutStrategy:
@@ -1744,7 +1755,7 @@ spec:
 *要求*
 
 - 使用 `EIB` 生成的镜像（如 xref:eib-edge-image-connected[上一节] 所述）必须位于管理集群中，且路径必须与您在 xref:metal3-media-server[本节] 中配置的路径完全一致。
-- 使用 `EIB` 生成的镜像必须包含本节后面所述的特定电信软件包。
+- 使用`EIB`生成的图像必须包含以下特定的电信软件包xref:add-telco-feature-eib[本节]。
 - 管理服务器已创建，并可在以下部分中使用。有关更多信息，请参阅“管理集群”部分：<<atip-management-cluster>>。
 
 *配置*
@@ -1819,10 +1830,12 @@ metadata:
   name: single-node-cluster
   namespace: default
 spec:
-  infrastructureRef:
-    apiGroup: infrastructure.cluster.x-k8s.io
-    kind: Metal3MachineTemplate
-    name: single-node-cluster-controlplane
+  machineTemplate:
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: Metal3MachineTemplate
+        name: single-node-cluster-controlplane
   replicas: 1
   version: $\{RKE2_VERSION}
   rolloutStrategy:
@@ -2045,10 +2058,12 @@ metadata:
   name: single-node-cluster
   namespace: default
 spec:
-  infrastructureRef:
-    apiGroup: infrastructure.cluster.x-k8s.io
-    kind: Metal3MachineTemplate
-    name: single-node-cluster-controlplane
+  machineTemplate:
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: Metal3MachineTemplate
+        name: single-node-cluster-controlplane
   replicas: 1
   version: ${RKE2_VERSION}
   rolloutStrategy:
@@ -2194,10 +2209,12 @@ metadata:
   name: single-node-cluster
   namespace: default
 spec:
-  infrastructureRef:
-    apiGroup: infrastructure.cluster.x-k8s.io
-    kind: Metal3MachineTemplate
-    name: single-node-cluster-controlplane
+  machineTemplate:
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: Metal3MachineTemplate
+        name: single-node-cluster-controlplane
   replicas: 1
   version: ${RKE2_VERSION}
   rolloutStrategy:
@@ -2386,10 +2403,8 @@ metadata:
   name: private-registry-cert
   namespace: default
 data:
-  tls.crt: ${TLS_CERTIFICATE}
-  tls.key: ${TLS_KEY}
   ca.crt: ${CA_CERTIFICATE}
-type: kubernetes.io/tls
+type: Opaque
 ---
 apiVersion: v1
 kind: Secret
@@ -2401,11 +2416,11 @@ data:
   password: ${REGISTRY_PASSWORD}
 ----
 
-`tls.crt`、`tls.key` 和 `ca.crt` 是用于验证私有镜像仓库的证书。`username` 和 `password` 是用于验证私有镜像仓库的凭据。
+`ca.crt` 是私有镜像仓库的 CA 证书，供下游集群验证私有镜像仓库的 TLS 证书。镜像仓库自身的 TLS 证书和密钥仅在管理集群端需要，下游集群端不需要。`username` 和 `password` 是用于验证私有镜像仓库的凭据。
 
 [NOTE]
 ====
-`tls.crt`、`tls.key`、`ca.crt`、`username` 和 `password` 在用于密钥之前必须以 base64 格式编码。
+`ca.crt`、`username` 和 `password` 在用于 Secret 对象之前，必须进行 base64 编码。
 ====
 
 提及所有这些更改后，`capi-provisioning-example.yaml` 中的 `RKE2ControlPlane` 块将如下所示：
@@ -2418,10 +2433,12 @@ metadata:
   name: single-node-cluster
   namespace: default
 spec:
-  infrastructureRef:
-    apiGroup: infrastructure.cluster.x-k8s.io
-    kind: Metal3MachineTemplate
-    name: single-node-cluster-controlplane
+  machineTemplate:
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: Metal3MachineTemplate
+        name: single-node-cluster-controlplane
   replicas: 1
   version: ${RKE2_VERSION}
   rolloutStrategy:
@@ -2518,17 +2535,15 @@ spec:
 
 [,yaml,subs="attributes"]
 ----
-# secret to include the private registry certificates
+# secret to include the private registry CA certificate
 apiVersion: v1
 kind: Secret
 metadata:
   name: private-registry-cert
   namespace: default
 data:
-  tls.crt: $\{TLS_BASE64_CERT}
-  tls.key: $\{TLS_BASE64_KEY}
   ca.crt: $\{CA_BASE64_CERT}
-type: kubernetes.io/tls
+type: Opaque
 ---
 # secret to include the private registry auth credentials
 apiVersion: v1
@@ -2546,10 +2561,12 @@ metadata:
   name: single-node-cluster
   namespace: default
 spec:
-  infrastructureRef:
-    apiGroup: infrastructure.cluster.x-k8s.io
-    kind: Metal3MachineTemplate
-    name: single-node-cluster-controlplane
+  machineTemplate:
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: Metal3MachineTemplate
+        name: single-node-cluster-controlplane
   replicas: 1
   version: $\{RKE2_VERSION}
   rolloutStrategy:
