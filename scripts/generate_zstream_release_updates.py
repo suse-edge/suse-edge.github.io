@@ -342,6 +342,11 @@ def upstream_chart_version(version: str | None) -> str | None:
     return version.split("+up", 1)[1] if "+up" in version else version
 
 
+def appco_upstream_version(version: str | None) -> str | None:
+    """Strip the AppCo revision (1.12.1-24.1 -> 1.12.1) for upstream docs and links."""
+    return re.sub(r"-\d+(?:\.\d+)*$", "", version) if version else version
+
+
 def image_tag_by_basename(
     images: dict[str, tuple[str, ...]], basename: str
 ) -> str | None:
@@ -450,7 +455,7 @@ def build_release_data(manifest_dir: Path) -> ReleaseData:
     add_attribute(attributes, "version-cert-manager", cert_manager)
     add_attribute(attributes, "version-elemental-operator", elemental)
     add_attribute(attributes, "version-longhorn", longhorn)
-    add_attribute(attributes, "version-longhorn-docs", longhorn)
+    add_attribute(attributes, "version-longhorn-docs", appco_upstream_version(longhorn))
     add_attribute(attributes, "version-neuvector", neuvector)
     add_attribute(attributes, "version-kubevirt", kubevirt)
     add_attribute(attributes, "version-kubevirt-release", f"v{kubevirt}" if kubevirt else None)
@@ -670,6 +675,8 @@ def release_note_value(release: ReleaseData, key: str) -> str | None:
     if key in release_name_keys:
         return upstream_chart_version(chart_version(release.charts, release_name_keys[key]))
     value = release.attributes.get(key)
+    if key == "version-longhorn":
+        return appco_upstream_version(value)
     if key in {"version-suc", "version-fleet"} and value:
         return value.lstrip("v")
     return value
