@@ -1,8 +1,8 @@
 [#release-notes-abstract]
+[revdate="2026-11-25"]
+[description="Abstract This release provides details about the 3.6.1 version, including new features, updates to Kubernetes 1.35.4, and Rancher Prime"]
 = 抽象データ型
-:revdate: 2026-06-29
 :revnumber: 3.6
-:page-revdate: {revdate}
 ifdef::env-github[]
 :imagesdir: ../images/
 :tip-caption: :bulb:
@@ -31,6 +31,291 @@ NOTE: SUSE Telco CloudはSUSE Edgeの派生製品であり、電気通信のユ�
 ただし、繰り返される項目は便宜上提供されているに過ぎません。したがって、1つ以上のリリースをスキップする場合は、スキップしたリリースのリリースノートも確認してください。現在のリリースのリリースノートのみを読んでいると、システム動作に影響を与える可能性のある重要な変更を見逃す可能性があります。{product}のバージョンはx.y.zとして定義されます。ここで「x」はメジャーバージョン、「y」はマイナーバージョン、「z」はパッチバージョン（「zストリーム」とも呼ばれます）を示します。{product}の製品ライフサイクルは、特定のマイナーリリースに基づいて定義されます（例:）。「3.6」ですが、そのライフサイクルを通じて後続のパッチアップデートとともに出荷されます（例:）。"3.6.1".
 
 NOTE: {product}のzストリームリリースは、バージョン管理されたスタックとして緊密に統合され、徹底的にテストされています。上記以外のバージョンへの個々のコンポーネントのアップグレードは、システムダウンタイムを引き起こす可能性があります。テストされていない構成でEdgeクラスターを実行することは可能ですが、推奨はされず、サポートチャネルを通じた解決に時間がかかる場合があります。
+
+[#release-notes-3-6-3]
+= リリース 3.6.3
+
+提供開始日:2026年11月25日
+
+フルサポート終了日:2026年11月27日
+
+メンテナンスサポート終了日:2028年5月27日
+
+EOL:2028年5月28日
+
+まとめ:{product} 3.6.3は、{product} 3.6リリースストリームにおける3番目のz-streamリリースです。
+
+== 新機能
+
+* Kubernetes 1.35.9およびRancher Prime 2.14.7に更新されました
+
+== バグおよびセキュリティ更新
+
+* Kubernetes 1.35.9には、いくつかのバグ修正とセキュリティ更新が含まれています https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.35.md[Kubernetes 変更ログ]
+* Rancher Prime 2.14.7には、いくつかのバグ修正が含まれています https://github.com/rancher/rancher/releases/tag/v2.14.7[アップストリーム Rancher リリースノート]
+* SUSE Storage (Longhorn) 1.11.3がチャートリビジョン1.11.3-31.1に更新されました。これには、再構築されたLonghornおよびCSIコンテナイメージが含まれています。
+* Metal^3^チャートが306.0.32+up0.15.0に更新されました。IPAダウンローダー（ironic-ipa-downloader 3.1.3）に`ipa.tlsInsecure`オプションが追加され、信頼されていない証明書を使用するレジストリからIPAイメージを取得できるようになりました。
+
+== 既知の問題
+
+[WARNING]
+====
+新しいクラスターをデプロイする場合は、<<guides-kiwi-builder-images>> に従って最初に新しいイメージをビルドしてください。 これは、イメージに最新のセキュリティ修正とバグ修正が含まれていることを確認するために、管理クラスターおよびダウンストリームクラスターに対して推奨されます。
+====
+
+* Edge Image Builderを介してデプロイする場合、`HelmChartConfigs` マニフェストを`kubernetes/manifests`設定ディレクトリに配置すると失敗する可能性があります。代わりに、EIBのos-filesインターフェースを使用して、`HelmChartConfigs` を `/var/lib/rancher/{rke2/k3s}/server/manifests/` に配置することを推奨します。
+ifeval::["{flavor}" == "telco"]
+例については、<<mgmt-cluster-directory-structure>>を参照してください。
+endif::[]
+これを行わないと、 https://github.com/rancher/rke2/issues/8357[#8357 RKE2 issue]で説明されているように、初期起動時にノードが `NotReady` 状態のままになる可能性があります。
+
+* RKE2/K3s 1.34および1.35バージョンでは、CNI設定の保存に使用されるディレクトリ `/etc/cni` が、`overlayfs` に関連する特定の条件により、そこに書き込まれるファイルに関する通知を `containerd` にトリガーしない場合があります（ https://github.com/rancher/rke2/issues/8356[#8356 RKE2 issue]を参照）。その結果、RKE2/K3sのデプロイメントがCNIの起動待ちでスタックし、RKE2/K3sノードが `NotReady` 状態のままになります。これは、ノードレベルで `kubectl describe node <affected_node>` を使用して確認できます。
+
+[,bash]
+----
+Conditions:
+  Type   Status  LastHeartbeatTime                LastTransitionTime               Reason           Message
+  ----   ------  -----------------                ------------------               ------           -------
+  Ready  False   Thu, 05 Jun 2025 17:41:28 +0000  Thu, 05 Jun 2025 14:38:16 +0000  KubeletNotReady  container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized
+----
+
+回避策として、RKE2の起動前に`/etc/cni`ディレクトリにtmpfsボリュームをマウントすることができます。これにより、containerdが通知を見逃す原因となるoverlayfsの使用を回避でき、ノードが再起動され、ポッドのinitcontainerが再度実行されるたびに設定が書き直されるはずです。EIBを使用している場合、これは `04-tmpfs-cni.sh` ディレクトリ内の `custom/scripts` スクリプト（ https://github.com/suse-edge/edge-image-builder/blob/release-1.3/docs/building-images.md#custom[こちら]で説明）として実装でき、以下のようになります。
+
+[,bash]
+----
+#!/bin/bash
+mkdir -p /etc/cni
+mount -t tmpfs -o mode=0700,size=5M tmpfs /etc/cni
+echo "tmpfs /etc/cni tmpfs defaults,size=5M,mode=0700 0 0" >> /etc/fstab
+----
+
+* 現段階では、synce4lを介したSyncEおよびgpsdを介したGNSSを設定するための公式ドキュメントや例は提供されておらず、これらのトピックは今後のリリースで取り上げられる予定です。
+
+* 一部のコンテナリポジトリは現在IPv4経由でのみアクセス可能なため、IPv6のみのダウンストリームクラスターには、管理クラスター上のローカルレジストリが必要です。
+
+== コンポーネントのバージョン
+
+次の表は、3.6.3リリースを構成する個々のコンポーネントについて、バージョン、Helmチャートのバージョン（該当する場合）、およびバイナリ形式でリリースされたアーティファクトの取得元を説明しています。使用方法やデプロイの例については、関連するドキュメントに従ってください。
+
+|======
+| 名前 | バージョン | Helmチャートのバージョン | アーティファクトの場所 (URL/イメージ)
+| SUSE Linux Micro | 6.2 (latest) | N/A | https://www.suse.com/download/sle-micro/[SUSE Linux Micro ダウンロードページ] +
+| SUSE Linux Micro | 6.2 (latest) | N/A |チェックサムと署名は、 https://www.suse.com/download/sle-micro/[SUSE Linux Micro ダウンロードページ] +からダウンロードできます。
+SL-Micro.x86_64-6.2-Base-SelfInstall-GM.install.iso +
+SL-Micro.x86_64-6.2-Base-RT-SelfInstall-GM.install.iso +
+SL-Micro.x86_64-6.2-Base-GM.raw.xz +
+SL-Micro.x86_64-6.2-Base-RT-GM.raw.xz +
+| SUSE Multi-Linux Manager | 5.2 | N/A | https://www.suse.com/download/suse-manager/[SUSE Multi-Linux Manager ダウンロードページ]
+s| K3s s| 1.35.9 s| N/A s| https://github.com/k3s-io/k3s/releases/tag/v1.35.9%2Bk3s1[アップストリーム K3s リリース]
+s| RKE2 s| 1.35.9 s| N/A s| https://github.com/rancher/rke2/releases/tag/v1.35.9%2Brke2r1[Upstream RKE2 Release]
+s| SUSE Rancher Prime s| 2.14.7 s| 2.14.7 s| https://charts.rancher.com/server-charts/prime/index.yaml[Rancher Prime Helmリポジトリ] +
+https://prime.ribs.rancher.io/rancher/v2.14.7/rancher-images.txt[Rancher 2.14.7コンテナイメージ]
+s| SUSE Storage (Longhorn) s| 1.11.3 s| 1.11.3-31.1 s| https://apps.rancher.io/applications/suse-storage[SUSE Storage Helmリポジトリ] +
+https://apps.rancher.io/applications/suse-storage/components[SUSE Storageコンテナイメージ]
+| SUSE Security (NeuVector) | 5.5.3 | 109.0.3+up2.10.3 | https://charts.rancher.io/index.yaml[Rancher Charts Helmリポジトリ] +
+registry.rancher.com/rancher/neuvector-controller:5.5.3 +
+registry.rancher.com/rancher/neuvector-enforcer:5.5.3 +
+registry.suse.com/rancher/neuvector-compliance-config:1.0.14 +
+registry.rancher.com/rancher/neuvector-updater:0.0.12
+s| Rancher Turtles プロバイダー (CAPI) s| 0.26.8 s| 306.0.8+up0.26.8 s| registry.suse.com/edge/charts/rancher-turtles-providers:306.0.8+up0.26.8 +
+registry.suse.com/rancher/cluster-api-provider-metal3:v1.12.3 +
+registry.suse.com/rancher/ip-address-manager:v1.12.3 +
+registry.suse.com/rancher/cluster-api-addon-provider-fleet:v0.14.2 +
+registry.suse.com/rancher/cluster-api-provider-rke2-bootstrap:v0.24.6 +
+registry.suse.com/rancher/cluster-api-provider-rke2-controlplane:v0.24.6
+s| Metal^3^s| 0.15.0 s| 306.0.32+up0.15.0 s| registry.suse.com/edge/charts/metal3:306.0.32+up0.15.0 +
+registry.suse.com/edge/3.6/baremetal-operator:0.12.3.0 +
+registry.suse.com/edge/3.6/ironic:35.0.0.3 +
+registry.suse.com/edge/3.6/ironic-ipa-downloader:3.1.3 +
+registry.suse.com/edge/3.6/ironic-python-agent:3.0.10
+| MetalLB | 0.15.3 | 306.0.2+up0.15.3 | registry.suse.com/edge/charts/metallb:306.0.2+up0.15.3 +
+registry.suse.com/edge/3.6/metallb-controller:v0.15.3 +
+registry.suse.com/edge/3.6/metallb-speaker:v0.15.3
+| Elemental | 1.9.0 | 1.9.0 | registry.suse.com/rancher/elemental-operator-chart:1.9.0 +
+registry.suse.com/rancher/elemental-operator-crds-chart:1.9.0 +
+registry.suse.com/rancher/elemental-operator:1.9.0
+| Elemental ダッシュボード拡張機能 | 3.0.1 | 3.0.1 | link:https://github.com/rancher/ui-plugin-charts/tree/main/charts/elemental/3.0.1[Elemental 拡張機能 Helm チャート]
+| Edge Image Builder | 1.3.4 | N/A | registry.suse.com/edge/3.6/edge-image-builder:1.3.4
+| KubeVirt | 1.7.0 | 306.0.2+up0.7.0 | registry.suse.com/edge/charts/kubevirt:306.0.2+up0.7.0 +
+registry.suse.com/suse/sles/15.7/virt-operator:1.7.0-150700.3.16.2 +
+registry.suse.com/suse/sles/15.7/virt-api:1.7.0-150700.3.16.2 +
+registry.suse.com/suse/sles/15.7/virt-controller:1.7.0-150700.3.16.2 +
+registry.suse.com/suse/sles/15.7/virt-handler:1.7.0-150700.3.16.2 +
+registry.suse.com/suse/sles/15.7/virt-launcher:1.7.0-150700.3.16.2
+| KubeVirt ダッシュボード拡張機能 | 1.3.3 | 306.0.4+up1.3.3 | registry.suse.com/edge/charts/kubevirt-dashboard-extension:306.0.4+up1.3.3
+| Containerized Data Importer (CDI) | 1.64.0 | 306.0.2+up0.7.0 | registry.suse.com/edge/charts/cdi:306.0.2+up0.7.0 +
+registry.suse.com/suse/sles/15.7/cdi-operator:1.64.0-150700.9.6.1 +
+registry.suse.com/suse/sles/15.7/cdi-controller:1.64.0-150700.9.6.1 +
+registry.suse.com/suse/sles/15.7/cdi-apiserver:1.64.0-150700.9.6.1 +
+registry.suse.com/suse/sles/15.7/cdi-uploadproxy:1.64.0-150700.9.6.1
+| Endpoint Copier Operator | 0.3.0 | 306.0.1+up0.3.0 | registry.suse.com/edge/charts/endpoint-copier-operator:306.0.1+up0.3.0 +
+registry.suse.com/edge/3.6/endpoint-copier-operator:0.3.0
+| SR-IOV Network Operator | 1.6.0 | 306.0.4+up1.6.0 | registry.suse.com/edge/charts/sriov-network-operator:306.0.4+up1.6.0 +
+registry.suse.com/edge/charts/sriov-crd:306.0.4+up1.6.0
+| System Upgrade Controller | 0.19.1 | 109.0.2 | https://charts.rancher.io/index.yaml[Rancher Charts Helmリポジトリ] +
+registry.rancher.com/rancher/system-upgrade-controller:v0.19.1
+s| Upgrade Controller s| 0.1.3 s| 306.0.5+up0.1.3 s| registry.suse.com/edge/charts/upgrade-controller:306.0.5+up0.1.3 +
+registry.suse.com/edge/3.6/upgrade-controller:0.1.3 +
+registry.suse.com/edge/3.6/kubectl:1.35.9 +
+registry.suse.com/edge/3.6/release-manifest:3.6.3
+| SUSE Private Registry | 1.1.1 | 1.1.1 | oci://registry.suse.com/private-registry/private-registry-helm[SUSE Private Registry Helmリポジトリ] +
+registry.suse.com/private-registry/harbor-core:1.1.1-1.19 +
+registry.suse.com/private-registry/harbor-jobservice:1.1.1-1.19 +
+registry.suse.com/private-registry/harbor-portal:1.1.1-1.20 +
+registry.suse.com/private-registry/harbor-registry:1.1.1-1.19 +
+registry.suse.com/private-registry/harbor-registryctl:1.1.1-1.19 +
+registry.suse.com/private-registry/harbor-trivy-adapter:1.1.1-1.24
+| Kiwi Builder | 10.2.29.1 | N/A | registry.suse.com/edge/3.6/kiwi-builder:10.2.29.1
+| Cert-Manager | 1.20.1 | 1.20.1 | https://charts.jetstack.io[Jetstack Helmリポジトリ] +
+quay.io/jetstack/cert-manager-controller:v1.20.1 +
+quay.io/jetstack/cert-manager-webhook:v1.20.1 +
+quay.io/jetstack/cert-manager-cainjector:v1.20.1
+|======
+
+[#release-notes-3-6-2]
+= リリース 3.6.2
+
+提供開始日:2026年10月14日
+
+フルサポート終了日:2026年11月27日
+
+メンテナンスサポート終了日:2028年5月27日
+
+EOL:2028年5月28日
+
+まとめ:{product} 3.6.2は、{product} 3.6リリースストリームにおける2番目のz-streamリリースです。
+
+== 新機能
+
+* Kubernetes 1.35.8およびRancher Prime 2.14.6に更新されました
+* SUSE Security (NeuVector) 5.5.3に更新されました https://open-docs.neuvector.com/releasenotes/5x[NeuVector リリースノート]
+* SUSE Storage (Longhorn) 1.11.3に更新されました https://longhorn.io/docs/1.11.3/[アップストリーム Longhorn リリースノート]
+* Edge Image Builder 1.3.4に更新されました
+* Metal^3^/IronicをIronic 35.0.0.3およびIronic Python Agent 3.0.10に更新しました
+
+== バグおよびセキュリティ更新
+
+* Kubernetes 1.35.8には、いくつかのバグ修正とセキュリティ更新が含まれています https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.35.md[Kubernetes 変更ログ]
+* Rancher Prime 2.14.6には、いくつかのバグ修正が含まれています https://github.com/rancher/rancher/releases/tag/v2.14.6[アップストリーム Rancher リリースノート]
+* SUSE Storage (Longhorn) 1.11.3には、いくつかのバグ修正が含まれています https://github.com/longhorn/longhorn/releases/tag/v1.11.3[アップストリーム Longhorn バグ修正]
+* NeuVector 5.5.3には、いくつかのバグ修正が含まれています https://open-docs.neuvector.com/releasenotes/5x[NeuVector リリースノート]
+* Metal^3^/Ironicの更新では、いくつかのバグおよびセキュリティの問題が修正されています
+
+== 既知の問題
+
+[WARNING]
+====
+新しいクラスターをデプロイする場合は、<<guides-kiwi-builder-images>> に従って最初に新しいイメージをビルドしてください。 これは、イメージに最新のセキュリティ修正とバグ修正が含まれていることを確認するために、管理クラスターおよびダウンストリームクラスターに対して推奨されます。
+====
+
+* Edge Image Builderを介してデプロイする場合、`HelmChartConfigs` マニフェストを`kubernetes/manifests`設定ディレクトリに配置すると失敗する可能性があります。代わりに、EIBのos-filesインターフェースを使用して、`HelmChartConfigs` を `/var/lib/rancher/{rke2/k3s}/server/manifests/` に配置することを推奨します。
+ifeval::["{flavor}" == "telco"]
+例については、<<mgmt-cluster-directory-structure>>を参照してください。
+endif::[]
+これを行わないと、 https://github.com/rancher/rke2/issues/8357[#8357 RKE2 issue]で説明されているように、初期起動時にノードが `NotReady` 状態のままになる可能性があります。
+
+* RKE2/K3s 1.34および1.35バージョンでは、CNI設定の保存に使用されるディレクトリ `/etc/cni` が、`overlayfs` に関連する特定の条件により、そこに書き込まれるファイルに関する通知を `containerd` にトリガーしない場合があります（ https://github.com/rancher/rke2/issues/8356[#8356 RKE2 issue]を参照）。その結果、RKE2/K3sのデプロイメントがCNIの起動待ちでスタックし、RKE2/K3sノードが `NotReady` 状態のままになります。これは、ノードレベルで `kubectl describe node <affected_node>` を使用して確認できます。
+
+[,bash]
+----
+Conditions:
+  Type   Status  LastHeartbeatTime                LastTransitionTime               Reason           Message
+  ----   ------  -----------------                ------------------               ------           -------
+  Ready  False   Thu, 05 Jun 2025 17:41:28 +0000  Thu, 05 Jun 2025 14:38:16 +0000  KubeletNotReady  container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized
+----
+
+回避策として、RKE2の起動前に`/etc/cni`ディレクトリにtmpfsボリュームをマウントすることができます。これにより、containerdが通知を見逃す原因となるoverlayfsの使用を回避でき、ノードが再起動され、ポッドのinitcontainerが再度実行されるたびに設定が書き直されるはずです。EIBを使用している場合、これは `04-tmpfs-cni.sh` ディレクトリ内の `custom/scripts` スクリプト（ https://github.com/suse-edge/edge-image-builder/blob/release-1.3/docs/building-images.md#custom[こちら]で説明）として実装でき、以下のようになります。
+
+[,bash]
+----
+#!/bin/bash
+mkdir -p /etc/cni
+mount -t tmpfs -o mode=0700,size=5M tmpfs /etc/cni
+echo "tmpfs /etc/cni tmpfs defaults,size=5M,mode=0700 0 0" >> /etc/fstab
+----
+
+* 現段階では、synce4lを介したSyncEおよびgpsdを介したGNSSを設定するための公式ドキュメントや例は提供されておらず、これらのトピックは今後のリリースで取り上げられる予定です。
+
+* 一部のコンテナリポジトリは現在IPv4経由でのみアクセス可能なため、IPv6のみのダウンストリームクラスターには、管理クラスター上のローカルレジストリが必要です。
+
+== コンポーネントのバージョン
+
+次の表は、3.6.2リリースを構成する個々のコンポーネントについて、バージョン、Helmチャートのバージョン（該当する場合）、およびバイナリ形式でリリースされたアーティファクトの取得元を説明しています。使用方法やデプロイの例については、関連するドキュメントに従ってください。
+
+|======
+| 名前 | バージョン | Helmチャートのバージョン | アーティファクトの場所 (URL/イメージ)
+| SUSE Linux Micro | 6.2 (latest) | N/A | https://www.suse.com/download/sle-micro/[SUSE Linux Micro ダウンロードページ] +
+| SUSE Linux Micro | 6.2 (latest) | N/A |チェックサムと署名は、 https://www.suse.com/download/sle-micro/[SUSE Linux Micro ダウンロードページ] +からダウンロードできます。
+SL-Micro.x86_64-6.2-Base-SelfInstall-GM.install.iso +
+SL-Micro.x86_64-6.2-Base-RT-SelfInstall-GM.install.iso +
+SL-Micro.x86_64-6.2-Base-GM.raw.xz +
+SL-Micro.x86_64-6.2-Base-RT-GM.raw.xz +
+| SUSE Multi-Linux Manager | 5.2 | N/A | https://www.suse.com/download/suse-manager/[SUSE Multi-Linux Manager ダウンロードページ]
+s| K3s s| 1.35.8 s| N/A s| https://github.com/k3s-io/k3s/releases/tag/v1.35.8%2Bk3s1[アップストリーム K3s リリース]
+s| RKE2 s| 1.35.8 s| N/A s| https://github.com/rancher/rke2/releases/tag/v1.35.8%2Brke2r1[Upstream RKE2 Release]
+s| SUSE Rancher Prime s| 2.14.6 s| 2.14.6 s| https://charts.rancher.com/server-charts/prime/index.yaml[Rancher Prime Helmリポジトリ] +
+https://prime.ribs.rancher.io/rancher/v2.14.6/rancher-images.txt[Rancher 2.14.6コンテナイメージ]
+s| SUSE Storage (Longhorn) s| 1.11.3 s| 1.11.3-10.1 s| https://apps.rancher.io/applications/suse-storage[SUSE Storage Helmリポジトリ] +
+https://apps.rancher.io/applications/suse-storage/components[SUSE Storageコンテナイメージ]
+s| SUSE Security (NeuVector) s| 5.5.3 s| 109.0.3+up2.10.3 s| https://charts.rancher.io/index.yaml[Rancher Charts Helmリポジトリ] +
+registry.rancher.com/rancher/neuvector-controller:5.5.3 +
+registry.rancher.com/rancher/neuvector-enforcer:5.5.3 +
+registry.suse.com/rancher/neuvector-compliance-config:1.0.14 +
+registry.rancher.com/rancher/neuvector-updater:0.0.12
+s| Rancher Turtles プロバイダー (CAPI) s| 0.26.2 s| 306.0.7+up0.26.2 s| registry.suse.com/edge/charts/rancher-turtles-providers:306.0.7+up0.26.2 +
+registry.suse.com/rancher/cluster-api-provider-metal3:v1.12.3 +
+registry.suse.com/rancher/ip-address-manager:v1.12.3 +
+registry.suse.com/rancher/cluster-api-addon-provider-fleet:v0.14.1 +
+registry.suse.com/rancher/cluster-api-provider-rke2-bootstrap:v0.24.4 +
+registry.suse.com/rancher/cluster-api-provider-rke2-controlplane:v0.24.4
+s| Metal^3^s| 0.15.0 s| 306.0.31+up0.15.0 s| registry.suse.com/edge/charts/metal3:306.0.31+up0.15.0 +
+registry.suse.com/edge/3.6/baremetal-operator:0.12.3.0 +
+registry.suse.com/edge/3.6/ironic:35.0.0.3 +
+registry.suse.com/edge/3.6/ironic-ipa-downloader:3.1.2 +
+registry.suse.com/edge/3.6/ironic-python-agent:3.0.10
+| MetalLB | 0.15.3 | 306.0.2+up0.15.3 | registry.suse.com/edge/charts/metallb:306.0.2+up0.15.3 +
+registry.suse.com/edge/3.6/metallb-controller:v0.15.3 +
+registry.suse.com/edge/3.6/metallb-speaker:v0.15.3
+| Elemental | 1.9.0 | 1.9.0 | registry.suse.com/rancher/elemental-operator-chart:1.9.0 +
+registry.suse.com/rancher/elemental-operator-crds-chart:1.9.0 +
+registry.suse.com/rancher/elemental-operator:1.9.0
+| Elemental ダッシュボード拡張機能 | 3.0.1 | 3.0.1 | link:https://github.com/rancher/ui-plugin-charts/tree/main/charts/elemental/3.0.1[Elemental 拡張機能 Helm チャート]
+s| Edge Image Builder s| 1.3.4 s| N/A s| registry.suse.com/edge/3.6/edge-image-builder:1.3.4
+| KubeVirt | 1.7.0 | 306.0.2+up0.7.0 | registry.suse.com/edge/charts/kubevirt:306.0.2+up0.7.0 +
+registry.suse.com/suse/sles/15.7/virt-operator:1.7.0-150700.3.16.2 +
+registry.suse.com/suse/sles/15.7/virt-api:1.7.0-150700.3.16.2 +
+registry.suse.com/suse/sles/15.7/virt-controller:1.7.0-150700.3.16.2 +
+registry.suse.com/suse/sles/15.7/virt-handler:1.7.0-150700.3.16.2 +
+registry.suse.com/suse/sles/15.7/virt-launcher:1.7.0-150700.3.16.2
+| KubeVirt ダッシュボード拡張機能 | 1.3.3 | 306.0.4+up1.3.3 | registry.suse.com/edge/charts/kubevirt-dashboard-extension:306.0.4+up1.3.3
+| Containerized Data Importer (CDI) | 1.64.0 | 306.0.2+up0.7.0 | registry.suse.com/edge/charts/cdi:306.0.2+up0.7.0 +
+registry.suse.com/suse/sles/15.7/cdi-operator:1.64.0-150700.9.6.1 +
+registry.suse.com/suse/sles/15.7/cdi-controller:1.64.0-150700.9.6.1 +
+registry.suse.com/suse/sles/15.7/cdi-apiserver:1.64.0-150700.9.6.1 +
+registry.suse.com/suse/sles/15.7/cdi-uploadproxy:1.64.0-150700.9.6.1
+| Endpoint Copier Operator | 0.3.0 | 306.0.1+up0.3.0 | registry.suse.com/edge/charts/endpoint-copier-operator:306.0.1+up0.3.0 +
+registry.suse.com/edge/3.6/endpoint-copier-operator:0.3.0
+| SR-IOV Network Operator | 1.6.0 | 306.0.4+up1.6.0 | registry.suse.com/edge/charts/sriov-network-operator:306.0.4+up1.6.0 +
+registry.suse.com/edge/charts/sriov-crd:306.0.4+up1.6.0
+s| System Upgrade Controller s| 0.19.1 s| 109.0.2 s| https://charts.rancher.io/index.yaml[Rancher Charts Helmリポジトリ] +
+registry.rancher.com/rancher/system-upgrade-controller:v0.19.1
+s| Upgrade Controller s| 0.1.3 s| 306.0.5+up0.1.3 s| registry.suse.com/edge/charts/upgrade-controller:306.0.5+up0.1.3 +
+registry.suse.com/edge/3.6/upgrade-controller:0.1.3 +
+registry.rancher.com/rancher/kubectl:v1.35.2 +
+registry.suse.com/edge/3.6/release-manifest:3.6.2
+| SUSE Private Registry | 1.1.1 | 1.1.1 | oci://registry.suse.com/private-registry/private-registry-helm[SUSE Private Registry Helmリポジトリ] +
+registry.suse.com/private-registry/harbor-core:1.1.1-1.19 +
+registry.suse.com/private-registry/harbor-jobservice:1.1.1-1.19 +
+registry.suse.com/private-registry/harbor-portal:1.1.1-1.20 +
+registry.suse.com/private-registry/harbor-registry:1.1.1-1.19 +
+registry.suse.com/private-registry/harbor-registryctl:1.1.1-1.19 +
+registry.suse.com/private-registry/harbor-trivy-adapter:1.1.1-1.24
+| Kiwi Builder | 10.2.29.1 | N/A | registry.suse.com/edge/3.6/kiwi-builder:10.2.29.1
+| Cert-Manager | 1.20.1 | 1.20.1 | https://charts.jetstack.io[Jetstack Helmリポジトリ] +
+quay.io/jetstack/cert-manager-controller:v1.20.1 +
+quay.io/jetstack/cert-manager-webhook:v1.20.1 +
+quay.io/jetstack/cert-manager-cainjector:v1.20.1
+|======
 
 [#release-notes-3-6-1]
 = リリース 3.6.1
@@ -71,10 +356,10 @@ EOL:2028年5月28日
 
 [WARNING]
 ====
-新しいクラスターをデプロイする場合は、<<guides-kiwi-builder-images>> に従って最初に新しいイメージをビルドしてください。 これは、イメージに最新のセキュリティ修正およびバグ修正が含まれていることを確認するために、管理クラスターおよびダウンストリームクラスターに対して推奨されます。
+新しいクラスターをデプロイする場合は、<<guides-kiwi-builder-images>> に従って最初に新しいイメージをビルドしてください。 これは、イメージに最新のセキュリティ修正とバグ修正が含まれていることを確認するために、管理クラスターおよびダウンストリームクラスターに対して推奨されます。
 ====
 
-* Edge Image Builderを介してデプロイする場合、`HelmChartConfigs` マニフェストを `kubernetes/manifests` 設定ディレクトリに配置すると失敗する可能性があります。代わりに、EIBのos-filesインターフェースを使用して、`HelmChartConfigs` を `/var/lib/rancher/{rke2/k3s}/server/manifests/` に配置することを推奨します。
+* Edge Image Builderを介してデプロイする場合、`HelmChartConfigs` マニフェストを`kubernetes/manifests`設定ディレクトリに配置すると失敗する可能性があります。代わりに、EIBのos-filesインターフェースを使用して、`HelmChartConfigs` を `/var/lib/rancher/{rke2/k3s}/server/manifests/` に配置することを推奨します。
 ifeval::["{flavor}" == "telco"]
 例については、<<mgmt-cluster-directory-structure>>を参照してください。
 endif::[]
@@ -90,7 +375,7 @@ Conditions:
   Ready  False   Thu, 05 Jun 2025 17:41:28 +0000  Thu, 05 Jun 2025 14:38:16 +0000  KubeletNotReady  container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized
 ----
 
-回避策として、RKE2の起動前に `/etc/cni` ディレクトリにtmpfsボリュームをマウントすることができます。これにより、containerdが通知を見逃す原因となるoverlayfsの使用を回避でき、ノードが再起動され、ポッドのinitcontainersが再度実行されるたびに設定が書き直されるはずです。EIBを使用している場合、これは`04-tmpfs-cni.sh`スクリプトが`custom/scripts`ディレクトリ内にあり（ https://github.com/suse-edge/edge-image-builder/blob/release-1.3/docs/building-images.md#custom[こちら]で説明）、次のようになります。
+回避策として、RKE2の起動前に`/etc/cni`ディレクトリにtmpfsボリュームをマウントすることができます。これにより、containerdが通知を見逃す原因となるoverlayfsの使用を回避でき、ノードが再起動され、ポッドのinitcontainerが再度実行されるたびに設定が書き直されるはずです。EIBを使用している場合、これは `04-tmpfs-cni.sh` ディレクトリ内の `custom/scripts` スクリプト（ https://github.com/suse-edge/edge-image-builder/blob/release-1.3/docs/building-images.md#custom[こちら]で説明）として実装でき、以下のようになります。
 
 [,bash]
 ----
@@ -104,6 +389,31 @@ echo "tmpfs /etc/cni tmpfs defaults,size=5M,mode=0700 0 0" >> /etc/fstab
 
 * 一部のコンテナリポジトリは現在IPv4経由でのみアクセス可能なため、IPv6のみのダウンストリームクラスターには、管理クラスター上のローカルレジストリが必要です。
 
+* `seactl`ツールは、`release-manifest`コンテナイメージの`mirror`コマンドによって呼び出されますが、リリースマニフェストで宣言された`dependencyCharts`および`addonCharts`を解決できません。その結果、エアギャップ環境でのミラーリング中に、以下のチャートは取得されず、SUSE Private Registryに反映されません。
+** `sriov-crd` (`dependencyChart` / `sriov-network-operator`)。これにより、エアギャップ環境のダウンストリームクラスターでSR-IOV Network Operator CRDが利用できなくなります。
+** `neuvector-ui-ext` (`addonChart`/`neuvector`)。これにより、エアギャップ環境のダウンストリームクラスターでSUSE Security (NeuVector) Rancher Dashboard拡張機能が使用できなくなります。
+
+回避策として、各チャートを手動でプルし、ミラーレジストリにプッシュしてください。
+
+[,bash]
+----
+helm pull oci://registry.suse.com/edge/charts/sriov-crd --version 306.0.4+up1.6.0 -d .
+helm push sriov-crd-306.0.4+up1.6.0.tgz oci://<Registry IP>/mirror --ca-file ca.crt
+
+helm repo add ui-plugin-charts https://github.com/rancher/ui-plugin-charts/raw/main
+helm repo update
+helm pull ui-plugin-charts/neuvector-ui-ext --version 2.1.5
+helm push neuvector-ui-ext-2.1.5.tgz oci://<Registry IP>/mirror --ca-file ca.crt
+----
+
+チャートが正しくミラーリングされていることを確認してください。
+
+[,bash]
+----
+helm show chart oci://<Registry IP>/mirror/sriov-crd --version 306.0.4+up1.6.0 --ca-file ca.crt | grep -E '^(name|version):'
+helm show chart oci://<Registry IP>/mirror/neuvector-ui-ext --version 2.1.5 --ca-file ca.crt | grep -E '^(name|version):'
+----
+
 == コンポーネントのバージョン
 
 以下の表は、3.6.1リリースを構成する個々のコンポーネントについて、バージョン、Helmチャートのバージョン（該当する場合）、およびバイナリ形式でリリースされたアーティファクトの取得元を説明しています。使用方法やデプロイメントの例については、関連するドキュメントに従ってください。
@@ -111,19 +421,19 @@ echo "tmpfs /etc/cni tmpfs defaults,size=5M,mode=0700 0 0" >> /etc/fstab
 |======
 | 名前 | バージョン | Helmチャートのバージョン | アーティファクトの場所 (URL/イメージ)
 | SUSE Linux Micro | 6.2 (latest) | N/A | https://www.suse.com/download/sle-micro/[SUSE Linux Micro ダウンロードページ] +
-| SUSE Linux Micro | 6.2 (latest) | N/A |チェックサムと署名は、 https://www.suse.com/download/sle-micro/[SUSE Linux Micro ダウンロードページ]からダウンロードできます。 +
+| SUSE Linux Micro | 6.2 (latest) | N/A |チェックサムと署名は、 https://www.suse.com/download/sle-micro/[SUSE Linux Micro ダウンロードページ] +からダウンロードできます。
 SL-Micro.x86_64-6.2-Base-SelfInstall-GM.install.iso +
 SL-Micro.x86_64-6.2-Base-RT-SelfInstall-GM.install.iso +
 SL-Micro.x86_64-6.2-Base-GM.raw.xz +
 SL-Micro.x86_64-6.2-Base-RT-GM.raw.xz +
-| SUSE Multi-Linux Manager | 5.1 | N/A | https://www.suse.com/download/suse-manager/[SUSE Multi-Linux Manager ダウンロードページ]
+| SUSE Multi-Linux Manager | 5.2 | N/A | https://www.suse.com/download/suse-manager/[SUSE Multi-Linux Manager ダウンロードページ]
 s| K3s s| 1.35.4 s| N/A s| https://github.com/k3s-io/k3s/releases/tag/v1.35.4%2Bk3s1[アップストリーム K3s リリース]
 s| RKE2 s| 1.35.4 s| N/A s| https://github.com/rancher/rke2/releases/tag/v1.35.4%2Brke2r1[Upstream RKE2 Release]
-s| SUSE Rancher Prime s| 2.14.2 s| 2.14.2 s| https://charts.rancher.com/server-charts/prime/index.yaml[Rancher Prime Helm リポジトリ] +
-\https://prime.ribs.rancher.io/rancher/v2.14.2/rancher-images.txt[Rancher 2.14.2 Container Images]
-s| SUSE Storage (Longhorn) s| 1.11.2 s| 1.11.2 s| https://apps.rancher.io/applications/suse-storage[SUSE Storage Helm リポジトリ] +
-\https://apps.rancher.io/applications/suse-storage/components[SUSE Storage Container Images]
-s| SUSE Security (NeuVector) s| 5.5.2 s| 109.0.2+up2.10.2 s| https://charts.rancher.io/index.yaml[Rancher Charts Helm リポジトリ] +
+s| SUSE Rancher Prime s| 2.14.2 s| 2.14.2 s| https://charts.rancher.com/server-charts/prime/index.yaml[Rancher Prime Helmリポジトリ] +
+https://prime.ribs.rancher.io/rancher/v2.14.2/rancher-images.txt[Rancher 2.14.2コンテナイメージ]
+s| SUSE Storage (Longhorn) s| 1.11.2 s| 1.11.2 s| https://apps.rancher.io/applications/suse-storage[SUSE Storage Helmリポジトリ] +
+https://apps.rancher.io/applications/suse-storage/components[SUSE Storageコンテナイメージ]
+s| SUSE Security (NeuVector) s| 5.5.2 s| 109.0.2+up2.10.2 s| https://charts.rancher.io/index.yaml[Rancher Charts Helmリポジトリ] +
 registry.rancher.com/rancher/neuvector-controller:5.5.2 +
 registry.rancher.com/rancher/neuvector-enforcer:5.5.2 +
 registry.suse.com/rancher/neuvector-compliance-config:1.0.12
@@ -143,7 +453,7 @@ registry.suse.com/edge/3.6/metallb-speaker:v0.15.3
 | Elemental | 1.9.0 | 1.9.0 | registry.suse.com/rancher/elemental-operator-chart:1.9.0 +
 registry.suse.com/rancher/elemental-operator-crds-chart:1.9.0 +
 registry.suse.com/rancher/elemental-operator:1.9.0
-| Elemental ダッシュボード拡張機能 | 3.0.1 | 3.0.1 | link:https://github.com/rancher/ui-plugin-charts/tree/main/charts/elemental/3.0.1[Elemental 拡張機能 Helmチャート]
+| Elemental ダッシュボード拡張機能 | 3.0.1 | 3.0.1 | link:https://github.com/rancher/ui-plugin-charts/tree/main/charts/elemental/3.0.1[Elemental 拡張機能 Helm チャート]
 | Edge Image Builder | 1.3.3.1 | N/A | registry.suse.com/edge/3.6/edge-image-builder:1.3.3.1
 | KubeVirt | 1.7.0 | 306.0.2+up0.7.0 | registry.suse.com/edge/3.6/kubevirt-chart:306.0.2+up0.7.0 +
 registry.suse.com/suse/sles/15.7/virt-operator:1.7.0-150700.3.16.2 +
@@ -167,7 +477,7 @@ s| Upgrade Controller s| 0.1.3 s| 306.0.4+up0.1.3 s| registry.suse.com/edge/3.6/
 registry.suse.com/edge/3.6/upgrade-controller:0.1.3 +
 registry.rancher.com/rancher/kubectl:v1.35.2 +
 registry.suse.com/edge/3.6/release-manifest:3.6.1
-| SUSE Private Registry | 1.1.1 | 1.1.1 | oci://registry.suse.com/private-registry/private-registry-helm[SUSE Private Registry Helm リポジトリ] +
+| SUSE Private Registry | 1.1.1 | 1.1.1 | oci://registry.suse.com/private-registry/private-registry-helm[SUSE Private Registry Helmリポジトリ] +
 registry.suse.com/private-registry/harbor-core:1.1.1-1.19 +
 registry.suse.com/private-registry/harbor-jobservice:1.1.1-1.19 +
 registry.suse.com/private-registry/harbor-portal:1.1.1-1.20 +
@@ -253,6 +563,31 @@ echo "tmpfs /etc/cni tmpfs defaults,size=5M,mode=0700 0 0" >> /etc/fstab
 
 * 一部のコンテナリポジトリは現在IPv4経由でのみアクセス可能なため、IPv6のみのダウンストリームクラスターには、管理クラスター上のローカルレジストリが必要です。
 
+* `seactl`ツールは、`release-manifest`コンテナイメージの`mirror`コマンドによって呼び出されますが、リリースマニフェストで宣言された`dependencyCharts`および`addonCharts`を解決できません。その結果、エアギャップ環境でのミラーリング中に、以下のチャートは取得されず、SUSE Private Registryに反映されません。
+** `sriov-crd` (`dependencyChart` / `sriov-network-operator`)。これにより、エアギャップ環境のダウンストリームクラスターでSR-IOV Network Operator CRDが利用できなくなります。
+** `neuvector-ui-ext` (`addonChart`/`neuvector`)。これにより、エアギャップ環境のダウンストリームクラスターでSUSE Security (NeuVector) Rancher Dashboard拡張機能が使用できなくなります。
+
+回避策として、各チャートを手動でプルし、ミラーレジストリにプッシュしてください。
+
+[,bash]
+----
+helm pull oci://registry.suse.com/edge/charts/sriov-crd --version 306.0.4+up1.6.0 -d .
+helm push sriov-crd-306.0.4+up1.6.0.tgz oci://<Registry IP>/mirror --ca-file ca.crt
+
+helm repo add ui-plugin-charts https://github.com/rancher/ui-plugin-charts/raw/main
+helm repo update
+helm pull ui-plugin-charts/neuvector-ui-ext --version 2.1.5
+helm push neuvector-ui-ext-2.1.5.tgz oci://<Registry IP>/mirror --ca-file ca.crt
+----
+
+チャートが正しくミラーリングされていることを確認してください。
+
+[,bash]
+----
+helm show chart oci://<Registry IP>/mirror/sriov-crd --version 306.0.4+up1.6.0 --ca-file ca.crt | grep -E '^(name|version):'
+helm show chart oci://<Registry IP>/mirror/neuvector-ui-ext --version 2.1.5 --ca-file ca.crt | grep -E '^(name|version):'
+----
+
 == コンポーネントのバージョン
 
 次の表は、3.6.0リリースを構成する個々のコンポーネントについて、バージョン、Helmチャートバージョン（該当する場合）、およびバイナリ形式でリリースされたアーティファクトの取得元を説明しています。使用方法やデプロイの例については、関連するドキュメントに従ってください。
@@ -260,7 +595,7 @@ echo "tmpfs /etc/cni tmpfs defaults,size=5M,mode=0700 0 0" >> /etc/fstab
 |======
 | 名前 | バージョン | Helmチャートのバージョン | アーティファクトの場所 (URL/イメージ)
 | SUSE Linux Micro | 6.2 (latest) | N/A | https://www.suse.com/download/sle-micro/[SUSE Linux Micro ダウンロードページ] +
-| SUSE Linux Micro | 6.2 (latest) | N/A |チェックサムと署名は、 https://www.suse.com/download/sle-micro/[SUSE Linux Micro ダウンロードページ]からダウンロードできます。 +
+| SUSE Linux Micro | 6.2 (latest) | N/A |チェックサムと署名は、 https://www.suse.com/download/sle-micro/[SUSE Linux Micro ダウンロードページ] +からダウンロードできます。
 SL-Micro.x86_64-6.2-Base-SelfInstall-GM.install.iso +
 SL-Micro.x86_64-6.2-Base-RT-SelfInstall-GM.install.iso +
 SL-Micro.x86_64-6.2-Base-GM.raw.xz +
@@ -268,11 +603,11 @@ SL-Micro.x86_64-6.2-Base-RT-GM.raw.xz +
 | SUSE Multi-Linux Manager | 5.1 | N/A | https://www.suse.com/download/suse-manager/[SUSE Multi-Linux Manager ダウンロードページ]
 | K3s | 1.35.3 | N/A | https://github.com/k3s-io/k3s/releases/tag/v1.35.3%2Bk3s1[アップストリーム K3s リリース]
 | RKE2 | 1.35.3 | N/A | https://github.com/rancher/rke2/releases/tag/v1.35.3%2Brke2r3[Upstream RKE2 Release]
-| SUSE Rancher Prime | 2.14.1 | 2.14.1 | https://charts.rancher.com/server-charts/prime/index.yaml[Rancher Prime Helm リポジトリ] +
-\https://prime.ribs.rancher.io/rancher/v2.14.1/rancher-images.txt[Rancher 2.14.1 Container Images]
-| SUSE Storage (Longhorn) | 1.11.1 | 1.11.1 | https://apps.rancher.io/applications/suse-storage[SUSE Storage Helm リポジトリ] +
-\https://apps.rancher.io/applications/suse-storage/components[SUSE Storage Container Images]
-| SUSE Security (NeuVector) | 5.5.1 | 109.0.1+up2.8.13 | https://charts.rancher.io/index.yaml[Rancher Charts Helm リポジトリ] +
+| SUSE Rancher Prime | 2.14.1 | 2.14.1 | https://charts.rancher.com/server-charts/prime/index.yaml[Rancher Prime Helmリポジトリ] +
+https://prime.ribs.rancher.io/rancher/v2.14.1/rancher-images.txt[Rancher 2.14.1コンテナイメージ]
+| SUSE Storage (Longhorn) | 1.11.1 | 1.11.1 | https://apps.rancher.io/applications/suse-storage[SUSE Storage Helmリポジトリ] +
+https://apps.rancher.io/applications/suse-storage/components[SUSE Storageコンテナイメージ]
+| SUSE Security (NeuVector) | 5.5.1 | 109.0.1+up2.8.13 | https://charts.rancher.io/index.yaml[Rancher Charts Helmリポジトリ] +
 registry.rancher.com/rancher/neuvector-controller:5.5.1 +
 registry.rancher.com/rancher/neuvector-enforcer:5.5.1 +
 registry.suse.com/rancher/neuvector-compliance-config:1.0.12
@@ -310,13 +645,13 @@ registry.suse.com/suse/sles/15.7/cdi-uploadproxy:1.64.0-150700.9.6.1
 registry.suse.com/edge/3.6/endpoint-copier-operator:0.3.0
 | SR-IOV Network Operator | 1.6.0 | 306.0.4+up1.6.0 | registry.suse.com/edge/3.6/sriov-network-operator-chart:306.0.4+up1.6.0 +
 registry.suse.com/edge/3.6/sriov-crd-chart:306.0.4+up1.6.0
-| System Upgrade Controller | 0.19.1 | 109.0.1 | https://charts.rancher.io/index.yaml[Rancher Charts Helm リポジトリ] +
+| System Upgrade Controller | 0.19.1 | 109.0.1 | https://charts.rancher.io/index.yaml[Rancher Charts Helmリポジトリ] +
 registry.rancher.com/rancher/system-upgrade-controller:v0.19.1
 | Upgrade Controller | 0.1.3 | 306.0.3+up0.1.3 | registry.suse.com/edge/3.6/upgrade-controller-chart:306.0.3+up0.1.3 +
 registry.suse.com/edge/3.6/upgrade-controller:0.1.3 +
 registry.rancher.com/rancher/kubectl:v1.35.2 +
 registry.suse.com/edge/3.6/release-manifest:3.6.0
-| SUSE Private Registry | 1.1.1 | 1.1.1 | oci://registry.suse.com/private-registry/private-registry-helm[SUSE Private Registry Helm リポジトリ] +
+| SUSE Private Registry | 1.1.1 | 1.1.1 | oci://registry.suse.com/private-registry/private-registry-helm[SUSE Private Registry Helmリポジトリ] +
 registry.suse.com/private-registry/harbor-core:1.1.1-1.19 +
 registry.suse.com/private-registry/harbor-jobservice:1.1.1-1.19 +
 registry.suse.com/private-registry/harbor-portal:1.1.1-1.20 +
@@ -324,7 +659,7 @@ registry.suse.com/private-registry/harbor-registry:1.1.1-1.19 +
 registry.suse.com/private-registry/harbor-registryctl:1.1.1-1.19 +
 registry.suse.com/private-registry/harbor-trivy-adapter:1.1.1-1.24
 | Kiwi Builder | 10.2.29.1 | N/A | registry.suse.com/edge/3.6/kiwi-builder:10.2.29.1
-| Cert-Manager | 1.20.1 | 1.20.1 | https://charts.jetstack.io[Jetstack Helm リポジトリ] +
+| Cert-Manager | 1.20.1 | 1.20.1 | https://charts.jetstack.io[Jetstack Helmリポジトリ] +
 quay.io/jetstack/cert-manager-controller:v1.20.1 +
 quay.io/jetstack/cert-manager-webhook:v1.20.1 +
 quay.io/jetstack/cert-manager-cainjector:v1.20.1
@@ -409,7 +744,7 @@ SUSEは、時折、機能を廃止したり、API仕様を変更したりする�
 
 = ソースコードの入手
 
-本SUSE製品には、GNU一般公衆利用許諾契約書（GPL）およびその他のさまざまなオープンソースに基づいてSUSEにライセンス供与された素材が含まれています。GPLでは、SUSEはGPLライセンス対象の素材に対応するソースコードを提供することが義務付けられており、SUSEはその他すべてのオープンソースの要件を遵守しています。そのため、SUSEはすべてのソースコードを利用可能にしており、一般的に{product} GitHubリポジトリ（ https://www.github.com/suse-edge）、依存コンポーネントについてはSUSE Rancher GitHubリポジトリ（ https://www.github.com/rancher）、特にSUSE Linux Microについては、ソースコードは https://www.suse.com/download/sle-micro/[https://www.suse.com/download/sle-micro]の「Medium 2」からダウンロードできます。
+本SUSE製品には、GNU一般公衆利用許諾契約書（GPL）およびその他のさまざまなオープンソースに基づいてSUSEにライセンス供与された素材が含まれています。GPLでは、SUSEはGPLライセンス対象の素材に対応するソースコードを提供することが義務付けられており、SUSEはその他すべてのオープンソースの要件を遵守しています。そのため、SUSEはすべてのソースコードを公開しており、通常は{product} GitHubリポジトリ（ https://www.github.com/suse-edge[\https://www.github.com/suse-edge]）、依存コンポーネントについてはSUSE Rancher GitHubリポジトリ（ https://www.github.com/rancher[\https://www.github.com/rancher]）で入手でき、SUSE Linux Microのソースコードは「Medium 2」にある https://www.suse.com/download/sle-micro/[https://www.suse.com/download/sle-micro]からダウンロードできます。
 
 = 保証と著作権
 
@@ -425,4 +760,4 @@ SUSEは、本書の内容または使用に関していかなる表明も保証�
 
 SUSEは、本書に記載されている製品に組み込まれている技術に関連する知的財産権を有しています。特に、これらの知的財産権には、 https://www.suse.com/company/legal/[https://www.suse.com/company/legal/]に記載されている1つまたは複数の米国特許、および米国ならびに他の国における1つまたは複数のその他の特許や出願中の特許（これらに限定されません）が含まれている場合があります。
 
-SUSEの商標については、SUSEの商標およびサービスマークリスト (https://www.suse.com/company/legal/[https://www.suse.com/company/legal/]) を参照してください。サードパーティ各社とその製品の商標は、所有者であるそれぞれの会社に所属します。SUSEのブランド情報および使用要件については、 https://brand.suse.com/[https://brand.suse.com/]で公開されているガイドラインを参照してください。
+SUSEの商標については、SUSEの商標およびサービスマークリスト（ https://www.suse.com/company/legal/[\https://www.suse.com/company/legal/]）を参照してください。サードパーティ各社とその製品の商標は、所有者であるそれぞれの会社に所属します。SUSEのブランド情報および使用要件については、 https://brand.suse.com/[https://brand.suse.com/]で公開されているガイドラインを参照してください。
