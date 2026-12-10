@@ -1,8 +1,8 @@
 [#release-notes-abstract]
+[revdate="2026-11-25"]
+[description="This abstract explains the features, purpose, and scope of SUSE Edge 3.5 and how it applies to different industry use cases"]
 = Abstrato
-:revdate: 2026-03-18
 :revnumber: 3.5
-:page-revdate: {revdate}
 ifdef::env-github[]
 :imagesdir: ../images/
 :tip-caption: :bulb:
@@ -31,6 +31,190 @@ As entradas são listadas apenas uma vez, mas podem ser referenciadas em vários
 No entanto, as entradas repetidas são fornecidas apenas como uma cortesia. Portanto, se você estiver pulando um ou mais lançamentos, verifique também as notas de lançamento dos lançamentos ignorados. Se você estiver lendo apenas as notas de lançamento da versão atual, poderá perder mudanças importantes que podem afetar o comportamento do sistema. As versões do SUSE Edge são definidas como x.y.z, onde 'x' denota a versão principal, 'y' denota a versão secundária e 'z' denota a versão de patch, também conhecida como "z-stream". Os ciclos de vida do produto SUSE Edge são definidos com base em um determinado lançamento secundário, por exemplo. "3.5", mas são fornecidos com atualizações de patch subsequentes ao longo de seu ciclo de vida, por exemplo. "3.5.1".
 
 NOTE: Os lançamentos z-stream do SUSE Edge são fortemente integrados e completamente testados como uma pilha versionada. Fazer upgrade de quaisquer componentes individuais para versões diferentes daquelas listadas acima provavelmente resultará em tempo de inatividade do sistema. Embora seja possível executar clusters Edge em configurações não testadas, isso não é recomendado e pode levar mais tempo para fornecer uma resolução por meio dos canais de suporte.
+
+[#release-notes-3-5-3]
+= Lançamento 3.5.3
+
+Data de disponibilidade: 25 de novembro de 2026
+
+Data de término do suporte completo: 21 de julho de 2026
+
+Data de término do suporte de manutenção: 21 de julho de 2027
+
+EOL: 22 de julho de 2027
+
+Resumo: O SUSE Edge 3.5.3 é o terceiro lançamento z-stream no fluxo de lançamento do SUSE Edge 3.5.
+
+== Novos recursos
+
+* Atualizado para Kubernetes 1.34.12 https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.34.md[Notas de lançamento do Kubernetes upstream] e Rancher Prime 2.13.11
+* Atualizadas as imagens de contêiner do SUSE Security (NeuVector) para 5.5.3 https://open-docs.neuvector.com/releasenotes/5x/[Notas de lançamento]
+* Atualizados os provedores do Rancher Turtles para 0.25.10, incluindo o Cluster API Add-on Provider for Fleet v0.12.1 e os provedores de inicialização e de plano de controle do Cluster API RKE2 v0.21.2
+* O RKE2 e o K3s 1.34.12 atualizam o chart do Traefik incluído para a v40.x, que inclui duas alterações incompatíveis: a sintaxe da especificação de Service em `values.yaml` agora está alinhada com a sintaxe do Kubernetes (por exemplo, `service.type` torna-se `service.spec.type`), e o nome do provedor de migração ingress-nginx muda de `kubernetesIngressNginx` para `kubernetesIngressNGINX`. Revise as https://github.com/traefik/traefik-helm-chart/releases/tag/v40.0.0[notas de lançamento do Traefik v40.0.0] antes de atualizar clusters que personalizam o Traefik.
+* Edge Image Builder atualizado para 1.3.4, veja https://github.com/suse-edge/edge-image-builder/blob/release-1.3/RELEASE_NOTES.md[Notas de lançamento upstream]
+
+== Correções de bug e segurança
+
+* O Rancher Prime 2.13.11 contém várias correções de bugs e atualizações de segurança https://github.com/rancher/rancher/releases/tag/v2.13.11[Notas de lançamento do Rancher upstream]
+* O chart do MetalLB 305.0.2+up0.15.2 faz o backport da correção de securityContext para Helm v4 e server-side apply
+
+== Problemas conhecidos
+
+* Executar o https://documentation.suse.com/suse-edge/{version-edge}/html/edge/atip-features.html#ptp-telco-config[recurso PTP] na configuração padrão requer etapas adicionais:
+O seguinte precisa ser adicionado às substituições no serviço ptp4l para que ele funcione corretamente na versão Edge 3.5:
+[,bash]
+----
+[Service]
+PrivateDevices=
+DevicePolicy=closed
+DeviceAllow=/dev/rtc rwm
+DeviceAllow=char-ptp rwm
+DeviceAllow=/dev/ptp0 rwm
+----
+
+Isso pode ser alcançado editando `/etc/systemd/system/ptp4l.service.d/override.conf` ou executando `systemctl edit ptp4l.service`
+A correção adequada para isso será incluída assim que o https://bugzilla.suse.com/show_bug.cgi?id=1256059[bug do pacote linuxptp] for corrigido.
+
+[WARNING]
+====
+Ao implantar novos clusters, siga <<guides-kiwi-builder-images>> para criar imagens novas primeiro, pois esta é agora a primeira etapa necessária para criar clusters para as arquiteturas {x86-64} e {aarch64}, bem como clusters de gerenciamento e downstream.
+====
+
+* Ao implantar via Edge Image Builder, os manifestos `HelmChartConfigs` podem falhar se forem colocados no diretório de configuração `kubernetes/manifests`. Em vez disso, recomenda-se colocar qualquer `HelmChartConfigs` em `/var/lib/rancher/{rke2/k3s}/server/manifests/` usando a interface os-files do EIB, consulte <<mgmt-cluster-directory-structure>> como exemplo.  Falhar em fazer isso pode fazer com que os nós permaneçam no estado `NotReady` na inicialização inicial, conforme discutido em https://github.com/rancher/rke2/issues/8357[#8357 problema do RKE2].
+
+* Nas versões RKE2/K3s 1.31, 1.32, 1.33 e 1.34, o diretório `/etc/cni` usado para armazenar configurações do CNI pode não disparar uma notificação dos arquivos gravados para `containerd` devido a certas condições relacionadas ao `overlayfs` (consulte o https://github.com/rancher/rke2/issues/8356[#8356 problema do RKE2]). Isso, por sua vez, faz com que a implantação do RKE2/K3s fique travada aguardando a inicialização do CNI, e os nós do RKE2/K3s permaneçam no estado `NotReady`. Isso pode ser visto no nível do nó com `kubectl describe node <affected_node>`:
+
+[,bash]
+----
+Conditions:
+  Type   Status  LastHeartbeatTime                LastTransitionTime               Reason           Message
+  ----   ------  -----------------                ------------------               ------           -------
+  Ready  False   Thu, 05 Jun 2025 17:41:28 +0000  Thu, 05 Jun 2025 14:38:16 +0000  KubeletNotReady  container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized
+----
+
+Como solução alternativa, um volume tmpfs pode ser montado no diretório `/etc/cni` antes que o RKE2 seja iniciado. Isso evita o uso de overlayfs, o que faz com que o containerd perca notificações, e as configurações devem ser reescritas toda vez que o nó for reiniciado e os initcontainers dos pods forem executados novamente. Se estiver usando o EIB, este pode ser um script `04-tmpfs-cni.sh` no diretório `custom/scripts` (conforme explicado aqui[\https://github.com/suse-edge/edge-image-builder/blob/release-1.2/docs/building-images.md#custom]) que se parece com:
+
+[,bash]
+----
+#!/bin/bash
+mkdir -p /etc/cni
+mount -t tmpfs -o mode=0700,size=5M tmpfs /etc/cni
+echo "tmpfs /etc/cni tmpfs defaults,size=5M,mode=0700 0 0" >> /etc/fstab
+----
+
+* Ao integrar hosts remotos usando o Elemental, uma condição de corrida entre `dbus.service` e `elemental-system-agent.service` pode ocorrer, resultando na falha de inicialização do `rancher-system-agent.service` no host remoto com erros semelhantes ao abaixo. (consulte o https://github.com/suse-edge/edge-image-builder/issues/784[#784 problema do Edge Image Builder] para obter detalhes.)
+
+[,bash]
+----
+Sep 19 19:38:07 elementalvm elemental-system-agent[3671]: time="2025-09-19T19:38:07Z" level=info msg="[6b20fe64c854da2639804884b34129bb8f718eb59578111da58d9de1509c24db_1:stderr]: Failed to restart rancher-system-agent.service: Message recipient disconnected from message bus without replying"
+----
+
+Como solução alternativa, um arquivo de substituição do systemd pode ser criado conforme abaixo
+
+[,bash]
+----
+[Unit]
+Wants=dbus.service network-online.target
+After=dbus.service network-online.target time-sync.target
+
+[Service]
+ExecStartPre=/bin/bash -c 'echo "Waiting for dbus to become active..." | systemd-cat -p info -t elemental-system-agent; sleep 15; timeout 300 bash -c "while ! systemctl is-active --quiet dbus.service; do sleep 15; done"'
+----
+
+e um script personalizado chamado `30a-copy-elemental-system-agent-override.sh` pode ser usado para colocar a substituição em `/etc/systemd/system/elemental-system-agent.service.d` antes que o script https://github.com/suse-edge/edge-image-builder/blob/main/pkg/combustion/templates/31-elemental-register.sh.tpl[31-elemental-register.sh] do EIB seja executado durante a fase de combustão.
+
+[,bash]
+----
+#!/bin/bash
+
+/bin/mkdir -p /etc/systemd/system/elemental-system-agent.service.d
+/bin/cp -f elemental-system-agent-override.conf /etc/systemd/system/elemental-system-agent.service.d/override.conf
+----
+
+== Versões dos Componentes
+
+A tabela a seguir descreve os componentes individuais que compõem a versão 3.5.3, incluindo a versão, a versão do chart do Helm (se aplicável) e de onde o artefato liberado pode ser obtido no formato binário. Siga a documentação associada para exemplos de uso e implantação.
+
+|======
+| Nome | Versão | Versão do Gráfico Helm | Local do artefato (URL/Imagem)
+| SUSE Linux Micro | 6.2 (mais recente) | N/A | https://www.suse.com/download/sle-micro/[Página de download do SUSE Linux Micro] +
+SL-Micro.x86_64-6.2-Base-SelfInstall-GM.install.iso (sha256 76390cec4537821d90975d924bf9d7575c9912da89fa460383eff0c623fd403e) +
+SL-Micro.x86_64-6.2-Base-RT-SelfInstall-GM.install.iso (sha256 8f4d03c6953966174efb4c4b176cbe6dd5cab6e2a406033fc5c2bf6884da8b5d) +
+SL-Micro.x86_64-6.2-Base-GM.raw.xz (sha256 bea3ac202b54ee29fabc28568f50c86d34939cf861679f21a91dfbae9c54c92e) +
+SL-Micro.x86_64-6.2-Base-RT-GM.raw.xz (sha256 b9af7763c8d63143e31e5f80eb8d06fcc9477a576de8e358ab2e9835ab39d305) +
+| SUSE Multi-Linux Manager | 5.1 | N/A | https://www.suse.com/download/suse-manager/[Página de download do SUSE Multi-Linux Manager]
+s| K3s s| 1.34.12 s| N/A s| https://github.com/k3s-io/k3s/releases/tag/v1.34.12%2Bk3s1[Lançamento upstream do K3s]
+s| RKE2 s| 1.34.12 s| N/A s| https://github.com/rancher/rke2/releases/tag/v1.34.12%2Brke2r1[Lançamento upstream do RKE2]
+s| SUSE Rancher Prime s| 2.13.11 s| 2.13.11 s| https://charts.rancher.com/server-charts/prime/index.yaml[Repositório Helm do Rancher Prime] +
+https://prime.ribs.rancher.io/rancher/v2.13.11/rancher-images.txt[Imagens de contêiner do Rancher 2.13.11]
+| SUSE Storage (Longhorn) | 1.10.2 | 1.10.2 | https://apps.rancher.io/applications/suse-storage[Repositório Helm do SUSE Storage] +
+https://apps.rancher.io/applications/suse-storage/components[Imagens de contêiner do SUSE Storage]
+s| SUSE Security s| 5.5.3 s| 108.0.6+up2.10.3 s| https://charts.rancher.io/index.yaml[Repositório Helm do Rancher Charts] +
+registry.suse.com/rancher/neuvector-controller:5.5.3 +
+registry.suse.com/rancher/neuvector-enforcer:5.5.3 +
+registry.suse.com/rancher/neuvector-compliance-config:1.0.14 +
+registry.suse.com/rancher/neuvector-updater:0.0.12
+s| Provedores do Rancher Turtles (CAPI) s| 0.25.10 s| 305.0.6+up0.25.10 s| registry.suse.com/edge/charts/rancher-turtles-providers:305.0.6+up0.25.10 +
+registry.suse.com/rancher/cluster-api-provider-metal3:v1.10.4 +
+registry.suse.com/rancher/ip-address-manager:v1.10.4 +
+registry.suse.com/rancher/cluster-api-addon-provider-fleet:v0.12.1 +
+registry.suse.com/rancher/cluster-api-provider-rke2-bootstrap:v0.21.2 +
+registry.suse.com/rancher/cluster-api-provider-rke2-controlplane:v0.21.2
+| Metal^3^ | 0.13.2 | 305.0.26+up0.13.2 | registry.suse.com/edge/charts/metal3:305.0.26+up0.13.2 +
+registry.suse.com/edge/3.5/baremetal-operator:0.11.2.0 +
+registry.suse.com/edge/3.5/ironic:32.0.1.0 +
+registry.suse.com/edge/3.5/ironic-ipa-downloader:3.0.13 +
+registry.suse.com/edge/mariadb:10.11
+s| MetalLB s| 0.15.2 s| 305.0.2+up0.15.2 s| registry.suse.com/edge/charts/metallb:305.0.2+up0.15.2 +
+registry.suse.com/edge/3.5/metallb-controller:v0.15.2 +
+registry.suse.com/edge/3.5/metallb-speaker:v0.15.2 +
+registry.suse.com/edge/3.5/frr:10.2.1 +
+registry.suse.com/edge/3.5/frr-k8s:v0.0.20 +
+registry.suse.com/edge/3.5/kube-rbac-proxy:0.19.1
+| Elemental | 1.8.1 | 1.8.1 | registry.suse.com/rancher/elemental-operator-chart:1.8.1 +
+registry.suse.com/rancher/elemental-operator-crds-chart:1.8.1 +
+registry.suse.com/rancher/elemental-operator:1.8.1
+| Extensão do Painel Elemental | 3.0.1 | 3.0.1 | link:https://github.com/rancher/ui-plugin-charts/tree/4.0.0/charts/elemental/3.0.1[Helm Chart da Extensão Elemental]
+s| Edge Image Builder s| 1.3.4 s| N/A s| registry.suse.com/edge/3.5/edge-image-builder:1.3.4
+| Configurador NM | 0.3.5 | N/A | https://github.com/suse-edge/nm-configurator/releases/tag/v0.3.5[Lançamento do NMConfigurator upstream]
+| KubeVirt | 1.5.2 | 305.0.1+up0.6.0 | registry.suse.com/edge/charts/kubevirt:305.0.1+up0.6.0 +
+registry.suse.com/suse/sles/15.7/virt-operator:1.5.2-150700.3.5.2 +
+registry.suse.com/suse/sles/15.7/virt-api:1.5.2-150700.3.5.2 +
+registry.suse.com/suse/sles/15.7/virt-controller:1.5.2-150700.3.5.2 +
+registry.suse.com/suse/sles/15.7/virt-exportproxy:1.5.2 +
+registry.suse.com/suse/sles/15.7/virt-exportserver:1.5.2 +
+registry.suse.com/suse/sles/15.7/virt-handler:1.5.2-150700.3.5.2 +
+registry.suse.com/suse/sles/15.7/virt-launcher:1.5.2-150700.3.5.2
+| Extensão do Painel KubeVirt | 1.3.3 | 305.0.4+up1.3.3 | registry.suse.com/edge/charts/kubevirt-dashboard-extension:305.0.4+up1.3.3
+| Conteinerizado Importador de Dados | 1.62.0 | 305.0.1+up0.6.0 | registry.suse.com/edge/charts/cdi:305.0.1+up0.6.0 +
+registry.suse.com/suse/sles/15.7/cdi-operator:1.62.0-150700.9.3.1 +
+registry.suse.com/suse/sles/15.7/cdi-controller:1.62.0-150700.9.3.1 +
+registry.suse.com/suse/sles/15.7/cdi-importer:1.62.0 +
+registry.suse.com/suse/sles/15.7/cdi-cloner:1.62.0 +
+registry.suse.com/suse/sles/15.7/cdi-apiserver:1.62.0-150700.9.3.1 +
+registry.suse.com/suse/sles/15.7/cdi-uploadserver:1.62.0 +
+registry.suse.com/suse/sles/15.7/cdi-uploadproxy:1.62.0-150700.9.3.1
+| Operador Endpoint Copier | 0.3.0 | 305.0.1+up0.3.0 | registry.suse.com/edge/charts/endpoint-copier-operator:305.0.1+up0.3.0 +
+registry.suse.com/edge/3.5/endpoint-copier-operator:0.3.0
+| Akri (Descontinuado) | 0.12.20 | 305.0.0+up0.12.20 | registry.suse.com/edge/charts/akri:305.0.0+up0.12.20 +
+registry.suse.com/edge/charts/akri-dashboard-extension:305.0.4+up1.3.2 +
+registry.suse.com/edge/3.5/akri-agent:v0.12.20 +
+registry.suse.com/edge/3.5/akri-controller:v0.12.20 +
+registry.suse.com/edge/3.5/akri-debug-echo-discovery-handler:v0.12.20 +
+registry.suse.com/edge/3.5/akri-onvif-discovery-handler:v0.12.20 +
+registry.suse.com/edge/3.5/akri-opcua-discovery-handler:v0.12.20 +
+registry.suse.com/edge/3.5/akri-udev-discovery-handler:v0.12.20 +
+registry.suse.com/edge/3.5/akri-webhook-configuration:v0.12.20
+| Operador de Rede SR-IOV | 1.6.0 | 305.0.4+up1.6.0 | registry.suse.com/edge/charts/sriov-network-operator:305.0.4+up1.6.0 +
+registry.suse.com/edge/charts/sriov-crd:305.0.4+up1.6.0
+| Upgrade Controller | 0.17.0 | 108.0.0 | https://charts.rancher.io/index.yaml[Repositório Helm de charts do Rancher] +
+registry.suse.com/rancher/system-upgrade-controller:v0.17.0
+| Upgrade Controller | 0.1.3 | 305.0.3+up0.1.3 | registry.suse.com/edge/charts/upgrade-controller:305.0.3+up0.1.3 +
+registry.suse.com/edge/3.5/upgrade-controller:0.1.3 +
+registry.suse.com/edge/3.5/kubectl:v1.34.5 +
+registry.suse.com/edge/3.5/release-manifest:3.5.3
+| Kiwi Builder | 10.2.29.1 | N/A | registry.suse.com/edge/3.5/kiwi-builder:10.2.29.1
+|======
 
 [#release-notes-3-5-2]
 = Versão 3.5.2
@@ -89,7 +273,7 @@ Ao implantar novos clusters, siga <<guides-kiwi-builder-images>> para criar imag
 
 * Ao implantar via Edge Image Builder, os manifestos `HelmChartConfigs` podem falhar se forem colocados no diretório de configuração `kubernetes/manifests`. Em vez disso, recomenda-se colocar qualquer `HelmChartConfigs` em `/var/lib/rancher/{rke2/k3s}/server/manifests/` usando a interface os-files do EIB, consulte <<mgmt-cluster-directory-structure>> como exemplo.  Falhar em fazer isso pode fazer com que os nós permaneçam no estado `NotReady` na inicialização inicial, conforme discutido em https://github.com/rancher/rke2/issues/8357[#8357 problema do RKE2].
 
-* Nas versões RKE2/K3s 1.31, 1.32, 1.33 e 1.34, o diretório `/etc/cni` usado para armazenar configurações de CNI pode não disparar uma notificação dos arquivos gravados para `containerd` devido a certas condições relacionadas ao `overlayfs` (consulte o https://github.com/rancher/rke2/issues/8356[#8356 problema do RKE2]). Isso, por sua vez, faz com que a implantação do RKE2/K3s fique travada aguardando a inicialização do CNI, e os nós do RKE2/K3s permaneçam no estado `NotReady`. Isso pode ser visto no nível do nó com `kubectl describe node <affected_node>`:
+* Nas versões RKE2/K3s 1.31, 1.32, 1.33 e 1.34, o diretório `/etc/cni` usado para armazenar configurações do CNI pode não disparar uma notificação dos arquivos gravados para `containerd` devido a certas condições relacionadas ao `overlayfs` (consulte o https://github.com/rancher/rke2/issues/8356[#8356 problema do RKE2]). Isso, por sua vez, faz com que a implantação do RKE2/K3s fique travada aguardando a inicialização do CNI, e os nós do RKE2/K3s permaneçam no estado `NotReady`. Isso pode ser visto no nível do nó com `kubectl describe node <affected_node>`:
 
 [,bash]
 ----
@@ -99,7 +283,7 @@ Conditions:
   Ready  False   Thu, 05 Jun 2025 17:41:28 +0000  Thu, 05 Jun 2025 14:38:16 +0000  KubeletNotReady  container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized
 ----
 
-Como solução alternativa, um volume tmpfs pode ser montado no diretório `/etc/cni` antes que o RKE2 seja iniciado. Isso evita o uso de overlayfs, o que faz com que o containerd perca notificações, e as configurações devem ser reescritas toda vez que o nó for reiniciado e os initcontainers dos pods forem executados novamente. Se estiver usando o EIB, este pode ser um script `04-tmpfs-cni.sh` no diretório `custom/scripts` (conforme explicado aqui[https://github.com/suse-edge/edge-image-builder/blob/release-1.2/docs/building-images.md#custom]) que se parece com:
+Como solução alternativa, um volume tmpfs pode ser montado no diretório `/etc/cni` antes que o RKE2 seja iniciado. Isso evita o uso de overlayfs, o que faz com que o containerd perca notificações, e as configurações devem ser reescritas toda vez que o nó for reiniciado e os initcontainers dos pods forem executados novamente. Se estiver usando o EIB, este pode ser um `04-tmpfs-cni.sh`script  no `custom/scripts`diretório  (conforme explicado aqui[\https://github.com/suse-edge/edge-image-builder/blob/release-1.2/docs/building-images.md#custom]) que se parece com:
 
 [,bash]
 ----
@@ -153,10 +337,10 @@ SL-Micro.x86_64-6.2-Base-RT-GM.raw.xz (sha256 b9af7763c8d63143e31e5f80eb8d06fcc9
 s| K3s s| 1.34.7 s| N/A s| https://github.com/k3s-io/k3s/releases/tag/v1.34.7%2Bk3s1[Versão upstream do K3s]
 s| RKE2 s| 1.34.7 s| N/A s| https://github.com/rancher/rke2/releases/tag/v1.34.7%2Brke2r1[Versão upstream do RKE2]
 s| SUSE Rancher Prime s| 2.13.6 s| 2.13.6 s| https://charts.rancher.com/server-charts/prime/index.yaml[Repositório Helm do Rancher Prime] +
-\https://prime.ribs.rancher.io/rancher/v2.13.6/rancher-images.txt[Rancher 2.13.6 Container Images]
+https://prime.ribs.rancher.io/rancher/v2.13.6/rancher-images.txt[Imagens de contêiner do Rancher 2.13.6]
 | SUSE Storage (Longhorn) | 1.10.2 | 1.10.2 | https://apps.rancher.io/applications/suse-storage[Repositório Helm do SUSE Storage] +
-\https://apps.rancher.io/applications/suse-storage/components[Imagens de Contêiner do SUSE Storage]
-s| SUSE Security s| 5.5.1 s| 108.0.4+up2.8.13 s| https://charts.rancher.io/index.yaml[Repositório Helm de Charts do Rancher] +
+https://apps.rancher.io/applications/suse-storage/components[Imagens de contêiner do SUSE Storage]
+s| SUSE Security s| 5.5.1 s| 108.0.4+up2.8.13 s| https://charts.rancher.io/index.yaml[Repositório Helm de charts do Rancher] +
 registry.suse.com/rancher/neuvector-controller:5.4.9 +
 registry.suse.com/rancher/neuvector-enforcer:5.4.9 +
 registry.suse.com/rancher/neuvector-manager:5.4.9 +
@@ -279,7 +463,7 @@ Ao implantar novos clusters, siga <<guides-kiwi-builder-images>> para criar imag
 
 * Ao implantar via Edge Image Builder, os manifestos `HelmChartConfigs` podem falhar se forem colocados no diretório de configuração `kubernetes/manifests`. Em vez disso, recomenda-se colocar qualquer `HelmChartConfigs` em `/var/lib/rancher/{rke2/k3s}/server/manifests/` usando a interface os-files do EIB, consulte <<mgmt-cluster-directory-structure>> como exemplo.  Falhar em fazer isso pode fazer com que os nós permaneçam no estado `NotReady` na inicialização inicial, conforme discutido em https://github.com/rancher/rke2/issues/8357[#8357 problema do RKE2].
 
-* Nas versões RKE2/K3s 1.31, 1.32, 1.33 e 1.34, o diretório `/etc/cni` usado para armazenar configurações de CNI pode não disparar uma notificação dos arquivos gravados para `containerd` devido a certas condições relacionadas ao `overlayfs` (consulte o https://github.com/rancher/rke2/issues/8356[#8356 problema do RKE2]). Isso, por sua vez, faz com que a implantação do RKE2/K3s fique travada aguardando a inicialização do CNI, e os nós do RKE2/K3s permaneçam no estado `NotReady`. Isso pode ser visto no nível do nó com `kubectl describe node <affected_node>`:
+* Nas versões RKE2/K3s 1.31, 1.32, 1.33 e 1.34, o diretório `/etc/cni` usado para armazenar configurações do CNI pode não disparar uma notificação dos arquivos gravados para `containerd` devido a certas condições relacionadas ao `overlayfs` (consulte o https://github.com/rancher/rke2/issues/8356[#8356 problema do RKE2]). Isso, por sua vez, faz com que a implantação do RKE2/K3s fique travada aguardando a inicialização do CNI, e os nós do RKE2/K3s permaneçam no estado `NotReady`. Isso pode ser visto no nível do nó com `kubectl describe node <affected_node>`:
 
 [,bash]
 ----
@@ -289,7 +473,7 @@ Conditions:
   Ready  False   Thu, 05 Jun 2025 17:41:28 +0000  Thu, 05 Jun 2025 14:38:16 +0000  KubeletNotReady  container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized
 ----
 
-Como solução alternativa, um volume tmpfs pode ser montado no diretório `/etc/cni` antes que o RKE2 seja iniciado. Isso evita o uso de overlayfs, o que faz com que o containerd perca notificações, e as configurações devem ser reescritas toda vez que o nó for reiniciado e os initcontainers dos pods forem executados novamente. Se estiver usando o EIB, este pode ser um script `04-tmpfs-cni.sh` no diretório `custom/scripts` (conforme explicado aqui[https://github.com/suse-edge/edge-image-builder/blob/release-1.2/docs/building-images.md#custom]) que se parece com:
+Como solução alternativa, um volume tmpfs pode ser montado no diretório `/etc/cni` antes que o RKE2 seja iniciado. Isso evita o uso de overlayfs, o que faz com que o containerd perca notificações, e as configurações devem ser reescritas toda vez que o nó for reiniciado e os initcontainers dos pods forem executados novamente. Se estiver usando o EIB, este pode ser um script `04-tmpfs-cni.sh` no diretório `custom/scripts` (conforme explicado aqui[\https://github.com/suse-edge/edge-image-builder/blob/release-1.2/docs/building-images.md#custom]) que se parece com:
 
 [,bash]
 ----
@@ -343,9 +527,9 @@ s| SUSE Multi-Linux Manager s| 5.1.2 s| N/A s| https://www.suse.com/download/sus
 s| K3s s| 1.34.4 s| N/A s| https://github.com/k3s-io/k3s/releases/tag/v1.34.4%2Bk3s1[Lançamento upstream do K3s]
 s| RKE2 s| 1.34.4 s| N/A s| https://github.com/rancher/rke2/releases/tag/v1.34.4%2Brke2r1[Lançamento upstream do RKE2]
 s| SUSE Rancher Prime s| 2.13.3 s| 2.13.3 s| https://charts.rancher.com/server-charts/prime/index.yaml[Repositório Helm do Rancher Prime] +
-\https://prime.ribs.rancher.io/rancher/v2.13.3/rancher-images.txt[Rancher 2.13.3 Container Images]
+https://prime.ribs.rancher.io/rancher/v2.13.3/rancher-images.txt[Imagens de contêiner do Rancher 2.13.3]
 s| SUSE Storage (Longhorn) s| 1.10.2 s| 1.10.2 s| https://apps.rancher.io/applications/suse-storage[Repositório Helm do SUSE Storage] +
-\https://apps.rancher.io/applications/suse-storage/components[Imagens de Contêiner do SUSE Storage]
+https://apps.rancher.io/applications/suse-storage/components[Imagens de contêiner do SUSE Storage]
 s| SUSE Security s| 5.4.9 s| 108.0.2+up2.8.11 s| https://charts.rancher.io/index.yaml[Repositório Helm de Charts do Rancher] +
 registry.suse.com/rancher/neuvector-controller:5.4.9 +
 registry.suse.com/rancher/neuvector-enforcer:5.4.9 +
@@ -385,7 +569,7 @@ registry.suse.com/suse/sles/15.7/virt-exportserver:1.5.2 +
 registry.suse.com/suse/sles/15.7/virt-handler:1.5.2 +
 registry.suse.com/suse/sles/15.7/virt-launcher:1.5.2
 | Extensão do Painel KubeVirt | 1.3.3 | 305.0.4+up1.3.3 | registry.suse.com/edge/charts/kubevirt-dashboard-extension:305.0.4_up1.3.3
-| Conteinerizado Importador de Dados | 1.62.0 | 305.0.1+up0.6.0 | registry.suse.com/edge/charts/cdi:305.0.1_up0.6.0 +
+| Importador de Dados Conteinerizado | 1.62.0 | 305.0.1+up0.6.0 | registry.suse.com/edge/charts/cdi:305.0.1_up0.6.0 +
 registry.suse.com/suse/sles/15.7/cdi-operator:1.62.0 +
 registry.suse.com/suse/sles/15.7/cdi-controller:1.62.0 +
 registry.suse.com/suse/sles/15.7/cdi-importer:1.62.0 +
@@ -482,7 +666,7 @@ Conditions:
   Ready  False   Thu, 05 Jun 2025 17:41:28 +0000  Thu, 05 Jun 2025 14:38:16 +0000  KubeletNotReady  container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized
 ----
 
-Como solução alternativa, um volume tmpfs pode ser montado no diretório `/etc/cni` antes que o RKE2 seja iniciado. Isso evita o uso de overlayfs, o que faz com que o containerd perca notificações, e as configurações devem ser reescritas toda vez que o nó for reiniciado e os initcontainers dos pods forem executados novamente. Se estiver usando o EIB, este pode ser um script `04-tmpfs-cni.sh` no diretório `custom/scripts` (conforme explicado aqui[https://github.com/suse-edge/edge-image-builder/blob/release-1.2/docs/building-images.md#custom]) que se parece com:
+Como solução alternativa, um volume tmpfs pode ser montado no diretório `/etc/cni` antes que o RKE2 seja iniciado. Isso evita o uso de overlayfs, o que faz com que o containerd perca notificações, e as configurações devem ser reescritas toda vez que o nó for reiniciado e os initcontainers dos pods forem executados novamente. Se estiver usando o EIB, este pode ser um script `04-tmpfs-cni.sh` no diretório `custom/scripts` (conforme explicado aqui[\https://github.com/suse-edge/edge-image-builder/blob/release-1.2/docs/building-images.md#custom]) que se parece com:
 
 [,bash]
 ----
@@ -536,9 +720,9 @@ SL-Micro.x86_64-6.2-Base-RT-GM.raw.xz (sha256 b9af7763c8d63143e31e5f80eb8d06fcc9
 | K3s | 1.34.2 | N/A | https://github.com/k3s-io/k3s/releases/tag/v1.34.2%2Bk3s1[Versão upstream do K3s]
 | RKE2 | 1.34.2 | N/A | https://github.com/rancher/rke2/releases/tag/v1.34.2%2Brke2r1[Versão Upstream do RKE2]
 | SUSE Rancher Prime | 2.13.1 | 2.13.1 | https://charts.rancher.com/server-charts/prime/index.yaml[Repositório Helm do Rancher Prime] +
-\https://prime.ribs.rancher.io/rancher/v2.13.1/rancher-images.txt[Rancher 2.13.1 Container Images]
+https://prime.ribs.rancher.io/rancher/v2.13.1/rancher-images.txt[Imagens de contêiner do Rancher 2.13.1]
 | SUSE Storage (Longhorn) | 1.10.1 | 1.10.1 | https://apps.rancher.io/applications/suse-storage[Repositório Helm do SUSE Storage] +
-\https://apps.rancher.io/applications/suse-storage/components[Imagens de Contêiner do SUSE Storage]
+https://apps.rancher.io/applications/suse-storage/components[Imagens de contêiner do SUSE Storage]
 | SUSE Security | 5.4.8 | 108.0.1+up2.8.10 | https://charts.rancher.io/index.yaml[Repositório Helm de Charts do Rancher] +
 registry.suse.com/rancher/neuvector-controller:5.4.8 +
 registry.suse.com/rancher/neuvector-enforcer:5.4.8 +
@@ -599,7 +783,7 @@ registry.suse.com/edge/3.5/akri-udev-discovery-handler:v0.12.20 +
 registry.suse.com/edge/3.5/akri-webhook-configuration:v0.12.20
 | Operador de Rede SR-IOV | 1.6.0 | 305.0.4+up1.6.0 | registry.suse.com/edge/charts/sriov-network-operator:305.0.4_up1.6.0 +
 registry.suse.com/edge/charts/sriov-crd:305.0.4_up1.6.0
-| Upgrade Controller | 0.17.0 | 108.0.0 | https://charts.rancher.io/index.yaml[Repositório Helm de Charts do Rancher] +
+| Upgrade Controller | 0.17.0 | 108.0.0 | https://charts.rancher.io/index.yaml[Repositório de charts Helm do Rancher] +
 registry.suse.com/rancher/system-upgrade-controller:v0.17.0
 | Upgrade Controller | 0.1.3 | 305.0.2+up0.1.3 | registry.suse.com/edge/charts/upgrade-controller:305.0.3_up0.1.3 +
 registry.suse.com/edge/3.5/upgrade-controller:0.1.3 +
@@ -689,7 +873,7 @@ A equipe do SUSE Edge também aceita comentários da comunidade, onde problemas 
 
 = Obtenção de código-fonte
 
-Este produto SUSE inclui materiais licenciados para a SUSE sob a GNU General Public License (GPL) e várias outras licenças de código aberto. A GPL exige que a SUSE forneça o código-fonte que corresponde ao material licenciado pela GPL e que a SUSE esteja em conformidade com todos os outros requisitos de licença de código aberto. Como tal, a SUSE disponibiliza todo o código-fonte, que geralmente pode ser encontrado no repositório GitHub do SUSE Edge (https://www.github.com/suse-edge[https://www.github.com/suse-edge]), no repositório GitHub do SUSE Rancher (https://www.github.com/rancher[https://www.github.com/rancher]) para componentes dependentes e, especificamente, para o SUSE Linux Micro, o código-fonte está disponível para download em https://www.suse.com/download/sle-micro/[https://www.suse.com/download/sle-micro] em "Medium 2".
+Este produto SUSE inclui materiais licenciados para a SUSE sob a GNU General Public License (GPL) e várias outras licenças de código aberto. A GPL exige que a SUSE forneça o código-fonte que corresponde ao material licenciado pela GPL e que a SUSE esteja em conformidade com todos os outros requisitos de licença de código aberto. Como tal, a SUSE disponibiliza todo o código-fonte, que geralmente pode ser encontrado no repositório GitHub do SUSE Edge (https://www.github.com/suse-edge[\https://www.github.com/suse-edge]), no repositório GitHub do SUSE Rancher (https://www.github.com/rancher[\https://www.github.com/rancher]) para componentes dependentes e, especificamente, para o SUSE Linux Micro, o código-fonte está disponível para download em https://www.suse.com/download/sle-micro/[https://www.suse.com/download/sle-micro] na mídia "Medium 2".
 
 = Informações legais
 
@@ -705,4 +889,4 @@ Este documento de notas de versão está licenciado sob uma Licença Creative Co
 
 A SUSE possui direitos de propriedade intelectual relacionados à tecnologia incorporada ao produto descrito neste documento. Em particular, e sem limitações, esses direitos de propriedade intelectual podem incluir uma ou mais patentes dos EUA listadas em https://www.suse.com/company/legal/[https://www.suse.com/company/legal/] e uma ou mais patentes adicionais ou pedidos de patentes pendentes nos EUA e em outros países.
 
-Para marcas registradas da SUSE, consulte a lista de Marcas Registradas e Marcas de Serviço da SUSE (https://www.suse.com/company/legal/[https://www.suse.com/company/legal/]). Todas as marcas registradas de terceiros pertencem aos seus respectivos proprietários. Para obter informações sobre a marca SUSE e requisitos de uso, consulte as diretrizes publicadas em https://brand.suse.com/[https://brand.suse.com/].
+Para marcas registradas da SUSE, consulte a lista de marcas registradas e marcas de serviço da SUSE (https://www.suse.com/company/legal/[\https://www.suse.com/company/legal/]). Todas as marcas registradas de terceiros pertencem aos seus respectivos proprietários. Para obter informações sobre a marca SUSE e requisitos de uso, consulte as diretrizes publicadas em https://brand.suse.com/[https://brand.suse.com/].
