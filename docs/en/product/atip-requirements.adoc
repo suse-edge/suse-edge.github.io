@@ -1,5 +1,5 @@
 [#atip-requirements]
-[revdate="2025-08-25"]
+[revdate="2026-12-14"]
 [description="Understand the hardware, network, and port requirements for management and downstream clusters in SUSE Telco Cloud"]
 = Requirements & Assumptions
 :revnumber: 3.7
@@ -26,6 +26,7 @@ The hardware requirements for SUSE Telco Cloud are as follows:
 * **Downstream clusters**: The downstream clusters are the clusters deployed to run Telco workloads. Specific requirements are needed to enable certain Telco capabilities like `SR-IOV`, `CPU Performance Optimization`, etc.
   ** SR-IOV: to attach VFs (Virtual Functions) in pass-through mode to CNFs/VNFs, the NIC must support SR-IOV and VT-d/AMD-Vi be enabled in the BIOS.
   ** CPU Processors: To run specific Telco workloads, the CPU Processor model should be adapted to enable most of the features available in this reference <<atip-features,table>>.
+  ** Node resources:: The CPU, memory, and disk reserved by the platform on every node running CNFs are listed in <<downstream-node-resources,Downstream cluster node resources>>.
   ** Firmware requirements for installing with virtual media:
 +
 |===
@@ -43,6 +44,72 @@ The hardware requirements for SUSE Telco Cloud are as follows:
 | 1.50
 | iLO6
 |===
+
+[#downstream-node-resources]
+=== Downstream cluster node resources
+
+Each downstream cluster node that runs CNFs reserves CPU, memory, and disk for the operating system and the platform components. The resources that the CNFs need are added to these values.
+
+.Resources that the platform reserves on a downstream cluster node
+[#table-downstream-node-resources]
+|===
+| Resource | Minimum | Recommended | Notes
+
+| CPU
+| 4 logical CPUs
+| 8 logical CPUs
+| Housekeeping CPUs for the operating system, the platform, and interrupts. See <<downstream-housekeeping-cpus,Housekeeping CPUs>>.
+
+| Memory (RAM)
+| 8 GB
+| 16 GB
+| Memory of the platform. The huge pages and the memory of the CNFs are not included. See <<downstream-memory-hugepages,Memory and huge pages>>.
+
+| Disk
+| 20 GB
+| 30 GB
+| Root filesystem. The container images of the CNFs are not included. See <<downstream-disk,Disk>>.
+|===
+
+[#downstream-housekeeping-cpus]
+==== Housekeeping CPUs
+
+Housekeeping CPUs are the logical CPUs that a node reserves for the operating system, the platform processes and the handling of hardware interrupts. The CNFs that require low latency run on the remaining CPUs. These CPUs are isolated and assigned exclusively to the CNFs, so that no other process or interrupt disturbs them.
+
+Reserve 8 logical CPUs for housekeeping on every node that runs CNFs. The minimum is 4 logical CPUs. A logical CPU is a hardware thread. With simultaneous multithreading (SMT) enabled, 4 logical CPUs are 2 cores and 8 logical CPUs are 4 cores, so select both threads of each core. To list the threads of a core, read `/sys/devices/system/cpu/cpu0/topology/thread_siblings_list` and replace `cpu0` with the CPU to check.
+
+A set of 8 housekeeping CPUs is sufficient to handle node interrupts. All non-housekeeping CPUs remain available to the CNFs.
+
+Use the same housekeeping CPUs in every layer of the configuration:
+
+* Host: set `irqaffinity` to the housekeeping CPUs, and `isolcpus`, `nohz_full` and `rcu_nocbs` to all other CPUs. See <<kernel-args,Kernel arguments for low latency and high performance>> and <<cpu-pinning-host,CPU Pinning on Host>>.
+* Kubernetes: reserve the housekeeping CPUs in the kubelet configuration and use the `static` CPU manager policy. See <<cpu-pinning-k8s,CPU Pinning on Kubernetes>>.
+
+[#downstream-memory-hugepages]
+==== Memory and huge pages
+
+The memory in the table is the memory of the platform: the operating system, the system services, the platform pods, and the kernel. It does not include the huge pages or the memory of the CNFs.
+
+The huge pages of the CNFs use the memory of the node. The kernel allocates them from the RAM when the node boots, as set by the `hugepages` kernel argument (see <<huge-pages,Huge pages>>), and keeps them for the pods that request them with the `hugepages-1Gi` or `hugepages-2Mi` resources. The operating system, the platform, and the pods that do not request huge pages cannot use this memory. The kernel reports it as used, even when no CNF uses the pages.
+
+Include the huge pages in the memory sizing of every node of a telco deployment. The RAM of a node must cover the sum of the following values:
+
+* The memory of the platform: 16 GB (recommended value of the table).
+* The huge pages of the CNFs: the number of pages multiplied by the page size, 1 GB or 2 MB.
+* The regular memory of the CNFs: the memory of the pods that do not use huge pages.
+
+For example, a node that allocates 40 huge pages of 1 GB and runs CNFs that need 64 GB of regular memory requires at least 120 GB of RAM: 16 GB + 40 GB + 64 GB.
+
+Define the size of the pool from the requests of the CNFs. If the pool is smaller than the requests, the pods that request huge pages stay in the `Pending` state. If the pool is larger than the requests, the unused pages are not available to the platform or to the other pods.
+
+On a server with several NUMA nodes, the kernel spreads the huge pages that it allocates at boot across the NUMA nodes. See <<numa-aware-scheduling,NUMA-aware scheduling>> to identify the NUMA nodes of a server.
+
+[#downstream-disk]
+==== Disk
+
+The disk values apply to the node's root filesystem, which holds the operating system, RKE2, platform container images, and logs. The root filesystem of a node with the platform installed uses at most 15 GB. The 20 GB minimum provides a buffer for log growth and other data, while the recommended 30 GB provides a larger margin.
+
+The container images of the CNFs are stored on the root filesystem and require additional space.
 
 
 == Network
