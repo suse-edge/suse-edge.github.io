@@ -1,0 +1,174 @@
+[#edge-requirements]
+[revdate="2026-12-17"]
+[description="Understand the hardware and port requirements for management and downstream clusters in SUSE Edge"]
+= Requirements & Assumptions
+:revnumber: 3.7
+:experimental:
+
+ifdef::env-github[]
+:imagesdir: ../images/
+:tip-caption: :bulb:
+:note-caption: :information_source:
+:important-caption: :heavy_exclamation_mark:
+:caution-caption: :fire:
+:warning-caption: :warning:
+endif::[]
+
+[#edge-hardware]
+== Hardware
+
+The following list summarizes the hardware requirements for {product}. The sections below give the details.
+
+* **System architecture**: {aarch64} or {x86-64}.
+* **Management cluster**: 4 CPUs and 16 GB RAM minimum per node (2 CPUs and 8GB for lab use). Larger fleets need more, see <<edge-management-cluster-resources,Management cluster>>.
+* **Downstream cluster**: See <<edge-downstream-cluster-resources,Downstream cluster>>.
+* **Hardware**: Hardware certified for SUSE Linux Micro is highly recommended. To find certified systems for {aarch64} and {x86-64}, search the https://www.suse.com/yessearch/[SUSE YES Certified Hardware] database.
+
+[#edge-management-cluster-resources]
+=== Management cluster
+
+The management cluster runs `SUSE Linux Micro`, `RKE2`, and `SUSE Rancher Prime`, and optionally `SUSE Storage`, `SUSE Security`, `Elemental`, `MetalLB`, or other components.
+
+A management cluster node (VM or bare-metal) needs at least 4 CPUs and 16 GB RAM for production. This covers a small number of downstream clusters. Larger fleets need more, as described below. For labs and other non-production environments, 2 CPUs and 8 GB RAM can be allocated.
+
+The resources of the management cluster grow with `SUSE Rancher Prime`, which largely depends on the number of downstream clusters and nodes that it manages. For production, size the management cluster nodes from https://documentation.suse.com/cloudnative/rancher-manager/latest/en/installation-and-upgrade/requirements/requirements.html#_hardware_requirements[SUSE Rancher Prime hardware requirements]
+
+* The figures are a starting point, not a guarantee. The number of resources, workloads, and users, and the optional components installed on the management cluster add to them.
+* For production, run the management cluster with at least three nodes for high availability.
+* Use SSDs for the management cluster nodes. The performance of `SUSE Rancher Prime` depends on the performance of `etcd`.
+
+[#edge-downstream-cluster-resources]
+=== Downstream cluster
+
+The downstream clusters run `SUSE Linux Micro`, `K3s` or `RKE2`, and the Rancher and Fleet agents that connect them to the management cluster. Optionally, they run `SUSE Storage`, `SUSE Security`, `MetalLB`, `SUSE Virtualization`, or other components.
+
+The values in the following table are the resources of the operating system and the platform components on a downstream cluster node. Add the resources of the workloads to them to size the node.
+
+.Resources that the platform uses on a downstream cluster node
+[#table-edge-downstream-node-resources]
+|===
+| Resource | Minimum | Recommended | Notes
+
+| CPU
+| 4 logical CPUs
+| 8 logical CPUs
+| See <<edge-downstream-cpu,CPU>>.
+
+| Memory (RAM)
+| 8 GB
+| 16 GB
+| See <<edge-downstream-memory,Memory>>.
+
+| Disk
+| 20 GB
+| 30 GB
+| Root filesystem. See <<edge-downstream-disk,Disk>>.
+|===
+
+[NOTE]
+====
+The values in the table are for a node that runs `SUSE Linux Micro`, `RKE2`, and `SUSE Storage`. `SUSE Storage` is optional on downstream clusters, and `K3s` can be used instead of `RKE2`. A node that does not run `SUSE Storage` needs fewer resources than the values in the table. `K3s` has lower minimum memory requirements than `RKE2`.
+====
+
+[#edge-downstream-cpu]
+==== CPU
+
+The CPU values cover the kernel, the system services, the Kubernetes components, and the platform pods. A CPU is a logical CPU, as reported by `nproc`. Without simultaneous multithreading (SMT), each core is one CPU; many {aarch64} and low-power {x86-64} processors do not support SMT. With SMT enabled, each core is two CPUs. For example, 4 CPUs are 4 cores without SMT, or 2 cores with SMT.
+
+The platform uses little CPU when the cluster is idle. It uses more during cluster operations, for example when workloads and their volumes are deployed or deleted, or when the cluster is upgraded. Size the node so that these peaks do not slow down the workloads.
+
+[#edge-downstream-memory]
+==== Memory
+
+The memory values cover the operating system, the system services, the platform pods, and the kernel. For example, a node that runs workloads that need 16 GB of memory requires at least 32 GB of RAM: 16 GB for the platform (recommended value) and 16 GB for the workloads.
+
+Edge devices are often in remote locations, where adding memory later is costly or not possible. Leave headroom above the sum for workload growth and updates. If the memory that the workloads need is not known, select a device with the largest memory available for its model.
+
+[#edge-downstream-disk]
+==== Disk
+
+The disk values apply to the node's root filesystem, which holds the operating system, Kubernetes, platform container images, and logs. The root filesystem of a node with the platform installed uses at most 15 GB. The 20 GB minimum provides a buffer for log growth and other data, while the recommended 30 GB provides a larger margin.
+
+The container images of the workloads are stored on the root filesystem and require additional space.
+
+[#edge-downstream-storage]
+==== Storage for workloads
+
+Workloads that use persistent volumes need disk capacity in addition to the root filesystem:
+
+* With `SUSE Storage`, the data of the volumes, and of their replicas on other nodes, is stored in the `SUSE Storage` data path of every node. For production, use a dedicated disk for this data instead of the root filesystem, as recommended in the https://documentation.suse.com/cloudnative/storage/latest/en/installation-setup/best-practices.html#_use_a_dedicated_disk[SUSE Storage best practices]. When the data is stored on the root filesystem, add its size to the disk values of the table.
+* Without `SUSE Storage`, a local volume provisioner stores the volumes on a disk of the node. Add their size to the disk of the node that stores them.
+
+[#edge-port-requirements]
+== Port requirements
+
+To operate properly, a {product} deployment requires a number of ports to be reachable on the management and the downstream Kubernetes cluster nodes.
+
+[NOTE]
+====
+The exact list depends on the deployed optional components and the selected deployment options (e.g., Kubernetes distribution, CNI plug-in).
+====
+
+=== Management Nodes
+
+The following table lists the opened ports in nodes running the management cluster:
+
+.Inbound Network Rules for Management Nodes
+[#table-edge-inbound-network-rules-for-management-nodes]
+|===
+| Protocol | Port | Source | Description
+
+| TCP
+| 22
+| Any source that requires SSH access
+| SSH access to management cluster nodes
+
+| TCP
+| 80
+| Load balancer/proxy that does external TLS termination
+| Rancher UI/API when external TLS termination is used
+
+| TCP
+| 443
+| Any source that requires TLS access to Rancher UI/API; downstream nodes registering with Elemental
+| Rancher agent, Rancher UI/API, Elemental registration
+
+| TCP
+| 2379
+| RKE2 (management cluster) server nodes
+| `etcd` client port
+
+| TCP
+| 2380
+| RKE2 (management cluster) server nodes
+| `etcd` peer port
+
+| TCP
+| 6443
+| Any management cluster node; any external (to the management cluster) Kubernetes client
+| Kubernetes API
+
+| TCP
+| 9345
+| RKE2 server and agent nodes (management cluster)
+| RKE2 supervisor API for Node registration (opened port in all RKE2 server nodes)
+
+| TCP
+| 10250
+| Any management cluster node
+| `kubelet` metrics
+
+| TCP/UDP
+| 30000-32767
+| Any external (to the management cluster) source accessing a service exposed on the primary network through a `spec.type: NodePort` or `spec.type: LoadBalancer` https://kubernetes.io/docs/concepts/services-networking/service/#publishing-services-service-types[Service API object]
+| Available `NodePort` port range
+|===
+
+=== Downstream Nodes
+
+The ports of the downstream nodes depend on the Kubernetes distribution and the CNI plug-in:
+
+* RKE2: see https://docs.rke2.io/install/requirements#inbound-network-rules[Inbound Network Rules] and https://docs.rke2.io/install/requirements#cni-specific-inbound-network-rules[CNI Specific Inbound Network Rules] in the RKE2 documentation.
+* K3s: see https://docs.k3s.io/installation/requirements#inbound-rules-for-k3s-nodes[Inbound Rules for K3s Nodes] in the K3s documentation.
+
+The downstream nodes must also reach the management cluster on TCP port 443, to register with Elemental and to connect the Rancher agent.
