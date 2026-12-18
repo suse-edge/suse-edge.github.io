@@ -1,8 +1,8 @@
 [#guides-kiwi-builder-images]
+[revdate="2025-10-09"]
+[description="Build updated SUSE Linux Micro images with Kiwi by specifying a target profile to create disk images for use with Edge Image Builder or Cluster API"]
 = Kiwiを使用して更新されたSUSE Linux Microイメージを構築する
-:revdate: 2025-10-09
 :revnumber: 3.7
-:page-revdate: {revdate}
 :experimental:
 
 ifdef::env-github[]
@@ -163,3 +163,192 @@ $ podman rm kiwi-builder
 $ ls ./SL-Micro.*
 (...)
 ----
+
+== OpenSCAPによる堅牢化イメージの構築
+
+Kiwiのビルドプロセス中に、OpenSCAPとSCAP Security Guide（SSG）を使用して、セキュリティ面で堅牢化されたイメージを直接構築できます。これにより、生成されたSUSE Linux Microシステムは、セキュリティ要件への準拠に必要な設定と修復が適用された状態で起動します。
+
+標準のコンプライアンスベースラインは、IPv4/IPv6転送の無効化や、コンテナネットワークインタフェース（CNI）に干渉するファイアウォールサービスの実行など、エッジやKubernetesの要件と競合する場合があります。中断を防ぐために、オプションで調整ファイルを提供し、特定のルールの選択を解除したり、設定パラメータをカスタマイズしたりできます。
+
+オプションの調整を使用してOpenSCAPによる堅牢化イメージを構築するには：
+
+. デフォルトのKiwi定義ファイルを抽出します。
++
+作業ディレクトリを作成し、Kiwiビルダーコンテナからデフォルトの定義ファイルとスクリプトをコピーします。
++
+[,console,subs="attributes"]
+----
+# mkdir ~/mydefs
+# podman create --name kiwi-builder registry.suse.com/edge/{version-edge-registry}/kiwi-builder:{version-kiwi-builder}
+# podman cp kiwi-builder:/micro-sdk/defs/. ~/mydefs/
+# podman rm kiwi-builder
+----
+
+. Kiwi定義にOpenSCAPパッケージを追加します。
++
+`~/mydefs/SL-Micro.kiwi`（4096バイトのセクターサイズ向けに構築する場合は`~/mydefs/SL-Micro.kiwi.4096`）を編集し、`<packages type="image">`セクション内に`openscap-utils`、`scap-security-guide`、`which`、および`biosdevname`パッケージを追加します。
++
+[,xml]
+----
+<package name="openscap-utils"/>
+<package name="scap-security-guide"/>
+<package name="which"/>
+<package name="biosdevname"/>
+----
++
+* `openscap-utils`:`oscap`コマンドラインスキャナーと`autotailor`プロファイルカスタマイズツールを提供します。
+* `scap-security-guide`:セキュリティポリシーデータストリーム（`/usr/share/xml/scap/ssg/content/ssg-slmicro6-ds.xml`を含む）を提供します。
+* `which`:プロファイルを適用する際、修復スクリプトによって必要となります。
+* `biosdevname`:プロファイルを適用する際、ネットワーク修復ルールによって必要となります。
+
+. `config.sh`にOpenSCAPの堅牢化ロジックを追加します。
++
+以下の堅牢化ルーチンを`~/mydefs/config.sh`に追加します。Kiwiは、最終的なイメージを作成する前に、chrootされたターゲットシステム内で`config.sh`を実行します。
++
+[,bash]
+----
+#======================================
+# Apply OpenSCAP Hardening with Tailoring
+#======================================
+if [ -f /usr/share/xml/scap/ssg/content/ssg-slmicro6-ds.xml ]; then
+    echo "** Preparing OpenSCAP Hardening..."
+    
+    DATASTREAM="/usr/share/xml/scap/ssg/content/ssg-slmicro6-ds.xml"
+    BASE_PROFILE="xccdf_org.ssgproject.content_profile_general"
+    PROFILE_ID="${BASE_PROFILE}"
+    TAILORING_FLAGS=""
+    TAILORING_ARG=""
+    
+    # Check if tailoring configurations exist (copied in from host's micro-sdk/defs/root/etc/)
+    if [ -f /etc/scap-tailoring.txt ]; then
+        echo "** Tailoring configuration found at /etc/scap-tailoring.txt"
+        
+        # Read the lines, ignore comments and empty lines
+        TAILORING_FLAGS=$(grep -v '^#' /etc/scap-tailoring.txt | grep -v '^$' | tr '\n' ' ')
+        
+        if [ -n "${TAILORING_FLAGS}" ]; then
+            echo "** Generating tailored profile using autotailor..."
+            PROFILE_ID="xccdf_org.ssgproject.content_profile_general_tailored"
+            
+            # We temporarily disable exit-on-error for autotailor / xmllint
+            set +e
+            
+            # Run autotailor to generate tailoring XML
+            autotailor ${TAILORING_FLAGS} \
+                --output /tmp/ssg-slmicro6-tailored-ds.xml \
+                --new-profile-id "${PROFILE_ID}" \
+                "${DATASTREAM}" "${BASE_PROFILE}"
+            
+            # Format and check tailoring XML (workaround for older OpenSCAP versions)
+            if [ -f /tmp/ssg-slmicro6-tailored-ds.xml ]; then
+                xmllint --format /tmp/ssg-slmicro6-tailored-ds.xml > /tmp/ssg-slmicro6-tailored-ds-formatted.xml
+                TAILORING_ARG="--tailoring-file /tmp/ssg-slmicro6-tailored-ds-formatted.xml"
+            else
+                echo "WARNING: autotailor failed to generate tailoring file. Falling back to base profile."
+                PROFILE_ID="${BASE_PROFILE}"
+                TAILORING_ARG=""
+            fi
+            
+            set -e
+        fi
+    fi
+
+    echo "** Applying OpenSCAP Hardening Profile: ${PROFILE_ID}..."
+    set +e
+    if [ -n "${TAILORING_ARG}" ]; then
+        oscap xccdf eval --remediate \
+            --profile "${PROFILE_ID}" \
+            ${TAILORING_ARG} \
+            "${DATASTREAM}"
+    else
+        # Fallback to standard command skipping the dangerous authorized local users rule
+        oscap xccdf eval --remediate \
+            --profile "${PROFILE_ID}" \
+            --skip-rule xccdf_org.ssgproject.content_rule_accounts_authorized_local_users \
+            "${DATASTREAM}"
+    fi
+    set -e
+    echo "** OpenSCAP Hardening completed."
+    
+    # Clean up temporary tailoring files
+    rm -f /tmp/ssg-slmicro6-tailored-ds.xml /tmp/ssg-slmicro6-tailored-ds-formatted.xml
+    rm -f /etc/scap-tailoring.txt
+fi
+----
++
+このスクリプトは、SCAP Security Guideデータストリームの存在を確認します。
++
+* `/etc/scap-tailoring.txt`が存在する場合、`autotailor`は調整済みプロファイルXML（`xccdf_org.ssgproject.content_profile_general_tailored`）を作成し、`oscap`はその調整済みプロファイルを使用して評価および修復を行います。
+* 調整ファイルが見つからない場合、`oscap`はベースプロファイル（`xccdf_org.ssgproject.content_profile_general`）を適用しますが、ローカルアカウントのロックアウトや削除を避けるために`accounts_authorized_local_users`はスキップします。
+* 処理の終了時に、一時的な調整用XMLアーティファクトと`/etc/scap-tailoring.txt`が削除されます。
+
+. （オプション）調整用の設定を指定します：
++
+Kiwiは、定義ディレクトリ内の`root/`サブディレクトリにあるすべてのファイルを、イメージファイルシステムのルート（`/`）にコピーします。
++
+オーバーレイディレクトリを作成します：
++
+[,console]
+----
+# mkdir -p ~/mydefs/root/etc
+----
++
+`~/mydefs/root/etc/scap-tailoring.txt`を作成し、選択解除するルールやカスタマイズする変数を指定します。次に例を示します。
++
+[,text]
+----
+--unselect banner_etc_issue
+--unselect banner_etc_issue_net
+--unselect grub2_ipv6_disable_argument
+--unselect grub2_password
+--unselect kernel_module_sctp_disabled
+--unselect kernel_module_vfat_disabled
+--unselect package_dhcp_client_removed
+--unselect package_firewalld_installed
+--unselect package_rpcbind_removed
+--unselect service_firewalld_enabled
+--unselect sshd_enable_warning_banner
+--unselect sysctl_net_ipv4_ip_forward
+--unselect sysctl_net_ipv6_conf_all_forwarding
+--unselect xccdf_org.ssgproject.content_rule_accounts_authorized_local_users
+-v sysctl_net_ipv4_conf_all_forwarding_value=1
+-v sysctl_net_ipv4_conf_all_rp_filter_value=2
+-v sysctl_net_ipv4_conf_default_rp_filter_value=2
+-v sysctl_net_ipv6_conf_all_accept_ra_value=2
+-v sysctl_net_ipv6_conf_all_forwarding_value=1
+-v sysctl_net_ipv6_conf_default_accept_ra_value=2
+----
++
+* `--unselect`:エッジやKubernetesクラスターのネットワークと競合する可能性のあるルールを選択解除します（IP転送の有効化の維持、DHCPの維持、ファイアウォールサービスとの競合の回避など）。
+* `-v`:デフォルトのプロファイル変数を上書きします（パケット転送の有効化など）。
++
+[NOTE]
+====
+`~/mydefs/root/etc/scap-tailoring.txt`が提供されない場合、Kiwiは調整を行わずにベースのハードニングプロファイルを使用してイメージをビルドします。
+====
+
+. 堅牢化イメージをビルドします：
++
+出力ディレクトリがクリーンであることを確認します：
++
+[,console]
+----
+# rm -f ~/output/*
+----
++
+カスタム定義ディレクトリを`/micro-sdk/defs/`にマッピングして、Kiwiビルダーコンテナを実行します：
++
+[,console,subs="attributes"]
+----
+# podman run --privileged -v /etc/zypp/repos.d:/micro-sdk/repos/ -v ~/output:/tmp/output -v ~/mydefs/:/micro-sdk/defs/ \
+    -it registry.suse.com/edge/{version-edge-registry}/kiwi-builder:{version-kiwi-builder} build-image
+----
++
+特定のプロファイルをビルドするには、`-p <profile_name>`を付加します（例：`-p Default-SelfInstall`または`-p Base`）：
++
+[,console,subs="attributes"]
+----
+# podman run --privileged -v /etc/zypp/repos.d:/micro-sdk/repos/ -v ~/output:/tmp/output -v ~/mydefs/:/micro-sdk/defs/ \
+    -it registry.suse.com/edge/{version-edge-registry}/kiwi-builder:{version-kiwi-builder} build-image -p Default-SelfInstall
+----
+
