@@ -653,7 +653,7 @@ RELEASE_NOTE_ROWS: dict[str, tuple[str, str | None]] = {
     "Upgrade Controller": ("upgrade-controller-upstream", "version-upgrade-controller-chart"),
     "SUSE Private Registry": ("version-private-registry", "version-private-registry"),
     "Kiwi Builder": ("version-kiwi-builder", "N/A"),
-    "Cert-Manager": ("version-cert-manager", "version-cert-manager"),
+    "Cert-Manager": ("cert-manager-upstream", "version-cert-manager"),
 }
 
 
@@ -677,6 +677,8 @@ def release_note_value(release: ReleaseData, key: str) -> str | None:
     value = release.attributes.get(key)
     if key == "version-longhorn":
         return appco_upstream_version(value)
+    if key == "cert-manager-upstream":
+        return appco_upstream_version(release.attributes.get("version-cert-manager"))
     if key in {"version-suc", "version-fleet"} and value:
         return value.lstrip("v")
     return value
