@@ -79,6 +79,29 @@ V2 volumes must be detached before upgrading between SUSE Storage 1.12 patch rel
 V2 backing images are also not supported; KubeVirt deployments should use CDI for image import workflows.
 Additional feature differences and the customer migration procedure are documented in <<guides-suse-storage-v2-data-engine>>.
 
+=== Missing `fsnotify` events when `/etc/cni` mounted via overlayfs
+
+On RKE2/K3s, the directory `/etc/cni` being used to store CNI configurations may not trigger a notification of the files being written there towards `containerd` due to certain conditions related to `overlayfs` (see the https://github.com/rancher/rke2/issues/8356[#8356 RKE2 issue]). This in turn results in the deployment of RKE2/K3s to get stuck waiting for the CNI to start, and the RKE2/K3s nodes to stay in `NotReady` state. This can be seen at node level with `kubectl describe node <affected_node>`:
+
+[,bash]
+----
+Conditions:
+  Type   Status  LastHeartbeatTime                LastTransitionTime               Reason           Message
+  ----   ------  -----------------                ------------------               ------           -------
+  Ready  False   Thu, 05 Jun 2025 17:41:28 +0000  Thu, 05 Jun 2025 14:38:16 +0000  KubeletNotReady  container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized
+----
+
+As a workaround, a tmpfs volume can be mounted at the `/etc/cni` directory before RKE2 starts, thereby avoiding the use of `overlayfs` (which prevents `containerd` from receiving the relevant notifications). CNI configuration files are overwritten each time the node restarts and the `initContainers` for CNI-related pods are re-executed. When using images generated with EIB, this solution can be implemented via a script named `02-tmpfs-cni.sh`, located in the `<eib-folder>/custom/scripts` directory (as explained https://github.com/suse-edge/edge-image-builder/tree/main/docs/building-images.md#custom[here]) for both Management and Downstream cluster node images:
+
+[,bash]
+----
+$ cat ./custom/scripts/02-tmpfs-cni.sh
+#!/bin/bash
+mkdir -p /etc/cni
+mount -t tmpfs -o mode=0700,size=5M tmpfs /etc/cni
+echo "tmpfs /etc/cni tmpfs defaults,size=5M,mode=0700 0 0" >> /etc/fstab
+----
+
 == Component Versions
 
 The following table describes the individual components that make up the 3.7.1 release, including the version, the Helm chart version (if applicable), and from where the released artifact can be pulled in the binary format. Please follow the associated documentation for usage and deployment examples.
