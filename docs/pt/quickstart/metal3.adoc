@@ -1,8 +1,8 @@
 [#quickstart-metal3]
+[revdate="2025-12-15"]
+[description="Learn how to use BMC automated deployments with Metal^3^ to manage bare-metal servers through out-of-band protocols and Cluster API"]
 = Implantações automatizadas de BMC com Metal^3^
-:revdate: 2025-12-15
 :revnumber: 3.7
-:page-revdate: {revdate}
 :experimental:
 
 ifdef::env-github[]
@@ -144,7 +144,6 @@ kubectl get pods -n metal3-system
 NAME                                                    READY   STATUS    RESTARTS   AGE
 baremetal-operator-controller-manager-85756794b-fz98d   2/2     Running   0          15m
 metal3-metal3-ironic-677bc5c8cc-55shd                   4/4     Running   0          15m
-metal3-metal3-mariadb-7c7d6fdbd8-64c7l                  1/1     Running   0          15m
 ----
 
 WARNING: Não prossiga para as etapas a seguir até que todos os pods no namespace `metal3-system` estejam em execução.
@@ -156,7 +155,7 @@ As dependências do provedor de API de cluster são gerenciadas por meio do grá
 [,bash,subs="attributes,specialchars"]
 ----
 helm install \
-  rancher-turtles oci://registry.suse.com/edge/charts/rancher-turtles-providers \
+  rancher-turtles-providers oci://registry.suse.com/edge/charts/rancher-turtles-providers \
   --namespace cattle-turtles-system \
   --create-namespace
 ----
@@ -483,6 +482,12 @@ Para implantar o plano de controle, definimos um manifesto yaml semelhante ao ab
 
 NOTE: Para simplificar, este exemplo assume um plano de controle de nó único onde o BareMetalHost está configurado com um IP de `192.168.125.200`. Para exemplos mais avançados de multi-nó, consulte <<atip-automated-provisioning>>.
 
+
+[NOTE]
+====
+`provider-id=metal3://PROVIDERID` é um espaço reservado. Isso exige que o `rke2-preinstall.service` monte a unidade de metadados do OpenStack provisionada pelo Ironic, extraia o UUID real do host e o substitua em `/etc/rancher/rke2/config.yaml` antes que `rke2-install.service` (ou `rke2-agent.service`) seja executado.
+====
+
 [,yaml,subs="attributes"]
 ----
 apiVersion: cluster.x-k8s.io/v1beta2
@@ -526,10 +531,12 @@ metadata:
   name: sample-cluster
   namespace: default
 spec:
-  infrastructureRef:
-    apiGroup: infrastructure.cluster.x-k8s.io
-    kind: Metal3MachineTemplate
-    name: sample-cluster-controlplane
+  machineTemplate:
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: Metal3MachineTemplate
+        name: sample-cluster-controlplane
   replicas: 1
   version: {version-kubernetes-rke2}
   rolloutStrategy:
@@ -893,3 +900,36 @@ metal3-ironic:
 ----
 
 A <<atip-management-cluster, Documentação do SUSE Telco Cloud Management Cluster>> tem mais detalhes sobre como configurar um cluster de gerenciamento com armazenamento persistente.
+
+[#metal3-ironic-soft-power-off-timeout]
+=== Aumentar o tempo limite de desligamento suave do Ironic
+
+Durante a inspeção de hardware, o Ironic solicita um desligamento suave (controlado) do `BareMetalHost` antes de continuar com a próxima etapa. Em servidores que levam mais tempo que o normal para desligar, esta etapa pode exceder o tempo limite e causar a falha da inspeção.
+
+[NOTE]
+====
+Esta configuração não é necessária por padrão e só deve ser aplicada se for observado que o tempo limite de desligamento foi excedido durante a inspeção.
+====
+
+Se isso ocorrer, aumente o valor da variável de ambiente `OS_CONDUCTOR__SOFT_POWER_OFF_TIMEOUT` da implantação `ironic` em relação ao padrão, definindo os valores do chart Metal^3^ da seguinte forma (300 segundos como exemplo):
+
+[,yaml]
+----
+metal3-ironic:
+  ironicExtraEnv:
+    OS_CONDUCTOR__SOFT_POWER_OFF_TIMEOUT: "300"
+----
+
+Este valor também pode ser aplicado a uma implantação já em execução sem fazer upgrade da implantação com o Helm, aplicando um patch diretamente ao `ironic` `ConfigMap` e reiniciando a implantação `ironic`:
+
+[,bash]
+----
+kubectl patch cm -n metal3-system ironic --type merge -p '{"data":{"OS_CONDUCTOR__SOFT_POWER_OFF_TIMEOUT":"300"}}'
+kubectl rollout restart deploy -n metal3-system metal3-metal3-ironic
+kubectl rollout status deploy -n metal3-system metal3-metal3-ironic
+----
+
+[IMPORTANT]
+====
+Um patch `ConfigMap` aplicado dessa forma é revertido na próxima vez que se fizer upgrade do chart Metal^3^ com o Helm, a menos que o mesmo valor também seja definido nos valores do chart.
+====

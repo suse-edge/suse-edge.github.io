@@ -1,8 +1,8 @@
 [#quickstart-metal3]
+[revdate="2025-12-15"]
+[description="Learn how to use BMC automated deployments with Metal^3^ to manage bare-metal servers through out-of-band protocols and Cluster API"]
 = 使用 Metal^3^ 进行 BMC 自动部署
-:revdate: 2025-12-15
 :revnumber: 3.7
-:page-revdate: {revdate}
 :experimental:
 
 ifdef::env-github[]
@@ -144,7 +144,6 @@ kubectl get pods -n metal3-system
 NAME                                                    READY   STATUS    RESTARTS   AGE
 baremetal-operator-controller-manager-85756794b-fz98d   2/2     Running   0          15m
 metal3-metal3-ironic-677bc5c8cc-55shd                   4/4     Running   0          15m
-metal3-metal3-mariadb-7c7d6fdbd8-64c7l                  1/1     Running   0          15m
 ----
 
 WARNING: 在 `metal3-system` 命名空间中的所有 Pod 均处于运行状态之前，请勿执行后续步骤。
@@ -156,7 +155,7 @@ WARNING: 在 `metal3-system` 命名空间中的所有 Pod 均处于运行状态�
 [,bash,subs="attributes,specialchars"]
 ----
 helm install \
-  rancher-turtles oci://registry.suse.com/edge/charts/rancher-turtles-providers \
+  rancher-turtles-providers oci://registry.suse.com/edge/charts/rancher-turtles-providers \
   --namespace cattle-turtles-system \
   --create-namespace
 ----
@@ -483,6 +482,12 @@ worker-0         available              true             9m44s
 
 NOTE: 为简单起见，本示例假设采用单节点控制平面，其中 BareMetalHost 配置的 IP 为 `192.168.125.200`。有关更高级的多节点示例，请参阅 <<atip-automated-provisioning>>。
 
+
+[NOTE]
+====
+`provider-id=metal3://PROVIDERID`是一个占位符。它要求 `rke2-preinstall.service` 挂载由 Ironic 预配的 OpenStack 元数据驱动器，提取主机的实际 UUID，并在 `rke2-install.service`（或 `rke2-agent.service`）执行之前将其替换到 `/etc/rancher/rke2/config.yaml` 中。
+====
+
 [,yaml,subs="attributes"]
 ----
 apiVersion: cluster.x-k8s.io/v1beta2
@@ -526,10 +531,12 @@ metadata:
   name: sample-cluster
   namespace: default
 spec:
-  infrastructureRef:
-    apiGroup: infrastructure.cluster.x-k8s.io
-    kind: Metal3MachineTemplate
-    name: sample-cluster-controlplane
+  machineTemplate:
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: Metal3MachineTemplate
+        name: sample-cluster-controlplane
   replicas: 1
   version: {version-kubernetes-rke2}
   rolloutStrategy:
@@ -893,3 +900,36 @@ metal3-ironic:
 ----
 
 <<atip-management-cluster, SUSE Telco Cloud Management Cluster 文档>> 中有关于如何配置带有持久化存储的管理集群的更多详细信息。
+
+[#metal3-ironic-soft-power-off-timeout]
+=== 增加 Ironic 软关机超时时间
+
+在硬件检查期间，Ironic 会请求对 `BareMetalHost` 进行软关机（正常关机），然后再继续下一步。在关机时间比平时更长的服务器上，此步骤可能会超时并导致检查失败。
+
+[NOTE]
+====
+默认情况下不需要此配置，仅当观察到检查期间出现关机超时的情况时才应应用此配置。
+====
+
+如果发生这种情况，请按如下方式设置 Metal^3^ Chart 的值（以 300 秒为例），将 `ironic` 部署的 `OS_CONDUCTOR__SOFT_POWER_OFF_TIMEOUT` 环境变量的值从默认值调高：
+
+[,yaml]
+----
+metal3-ironic:
+  ironicExtraEnv:
+    OS_CONDUCTOR__SOFT_POWER_OFF_TIMEOUT: "300"
+----
+
+此值也可以在不进行 Helm 升级的情况下应用于已运行的部署，方法是直接对 `ironic` `ConfigMap` 打补丁并重启 `ironic` 部署：
+
+[,bash]
+----
+kubectl patch cm -n metal3-system ironic --type merge -p '{"data":{"OS_CONDUCTOR__SOFT_POWER_OFF_TIMEOUT":"300"}}'
+kubectl rollout restart deploy -n metal3-system metal3-metal3-ironic
+kubectl rollout status deploy -n metal3-system metal3-metal3-ironic
+----
+
+[IMPORTANT]
+====
+以这种方式应用的 `ConfigMap` 补丁会在下一次升级 Metal^3^ Helm Chart 时被还原，除非也在 Chart 的值中设置了相同的值。
+====
