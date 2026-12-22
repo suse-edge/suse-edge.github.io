@@ -1,8 +1,8 @@
 [#quickstart-metal3]
+[revdate="2025-12-15"]
+[description="Learn how to use BMC automated deployments with Metal³ to manage bare-metal servers using out-of-band protocols and Cluster API"]
 = Metal^3^によるBMC自動デプロイメント
-:revdate: 2025-12-15
 :revnumber: 3.6
-:page-revdate: {revdate}
 :experimental:
 
 ifdef::env-github[]
@@ -144,7 +144,6 @@ kubectl get pods -n metal3-system
 NAME                                                    READY   STATUS    RESTARTS   AGE
 baremetal-operator-controller-manager-85756794b-fz98d   2/2     Running   0          15m
 metal3-metal3-ironic-677bc5c8cc-55shd                   4/4     Running   0          15m
-metal3-metal3-mariadb-7c7d6fdbd8-64c7l                  1/1     Running   0          15m
 ----
 
 WARNING: `metal3-system`ネームスペース内のすべてのポッドが実行されるまで、次のステップに進まないでください。
@@ -194,7 +193,7 @@ Edge Image Builderを実行する際、ホストからディレクトリがマ�
 
 ===== ダウンストリームクラスターのイメージ定義ファイル
 
-`downstream-cluster-config.yaml`ファイルは、ダウンストリームクラスターイメージのメイン設定ファイルです。以下は、Metal^3^経由でデプロイするための最小限の例です:
+`downstream-cluster-config.yaml`ファイルは、ダウンストリームクラスターイメージのメイン設定ファイルです。Metal^3^を介したデプロイメントの最小限の例を次に示します。
 
 [,yaml,subs="attributes"]
 ----
@@ -233,7 +232,7 @@ operatingSystem:
     sccRegistrationCode: $SCC_REGISTRATION_CODE
 ----
 
-ここで、`$SCC_REGISTRATION_CODE`は https://scc.suse.com/[SUSE Customer Center]からコピーした登録コードであり、パッケージリストには必要な`jq`が含まれています。
+`$SCC_REGISTRATION_CODE`は https://scc.suse.com/[SUSE Customer Center]からコピーした登録コードであり、パッケージリストには必要な`jq`が含まれています。
 
 `$ROOT_PASSWORD` はルートユーザの暗号化されたパスワードであり、テストやデバッグに役立ちます。これは `openssl passwd -6 PASSWORD` コマンドで生成できます。
 
@@ -249,7 +248,7 @@ operatingSystem:
 [#growfs-script]
 ===== Growfs スクリプト
 
-現在、プロビジョニング後の初回起動時にディスクサイズに合わせてファイルシステムを拡張するには、カスタムスクリプト (`custom/scripts/01-fix-growfs.sh`) が必要です。`01-fix-growfs.sh` スクリプトには、次の情報が含まれています。
+現在、プロビジョニング後の初回起動時にディスクサイズに合わせてファイルシステムを拡張するには、カスタムスクリプト（`custom/scripts/01-fix-growfs.sh`）が必要です。`01-fix-growfs.sh` スクリプトには、次の情報が含まれています。
 
 [,shell]
 ----
@@ -345,7 +344,7 @@ spec:
  ** `idrac-virtualmedia://<IP ADDRESS>/redfish/v1/Systems/System.Embedded.1`:Dell iDRAC
 * BareMetalHost APIの詳細については、 https://github.com/metal3-io/baremetal-operator/blob/main/docs/api.md[アップストリームAPIドキュメント]を参照してください。
 
-
+[#metal3-configuring-static-ips]
 ==== スタティック IP アドレスを設定する
 
 上記の BareMetalHost の例では、コントロールプレーンのネットワーク構成が DHCP によって提供されることを前提としていますが、スタティック IP のように手動構成が必要なシナリオでは、以下のように追加の構成を提供することが可能です。
@@ -484,6 +483,13 @@ worker-0         available              true             9m44s
 NOTE: 簡潔にするため、この例ではBareMetalHostがIPアドレス`192.168.125.200`で設定されているシングルノードのコントロールプレーンを想定しています。より高度なマルチノードの例については、<<atip-automated-provisioning>>を参照してください。
 
 [,yaml,subs="attributes"]
+
+
+[NOTE]
+====
+`provider-id=metal3://BAREMETALHOST_UUID` はプレースホルダーです。IronicによってプロビジョニングされたOpenStackメタデータドライブをマウントし、ホストの実際のUUIDを抽出して、`rke2-install.service`（または`rke2-agent.service`）が実行される前に`/etc/rancher/rke2/config.yaml`に代入するために、`rke2-preinstall.service`が必要です。
+====
+
 ----
 apiVersion: cluster.x-k8s.io/v1beta2
 kind: Cluster
@@ -526,10 +532,12 @@ metadata:
   name: sample-cluster
   namespace: default
 spec:
-  infrastructureRef:
-    apiGroup: infrastructure.cluster.x-k8s.io
-    kind: Metal3MachineTemplate
-    name: sample-cluster-controlplane
+  machineTemplate:
+    spec:
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: Metal3MachineTemplate
+        name: sample-cluster-controlplane
   replicas: 1
   version: {version-kubernetes-rke2}
   rolloutStrategy:
@@ -906,3 +914,36 @@ metal3-ironic:
 ----
 
 永続ストレージを備えた管理クラスターの構成方法の詳細については、<<atip-management-cluster, SUSE Telco Cloud Management Cluster Documentation>>を参照してください。
+
+[#metal3-ironic-soft-power-off-timeout]
+=== Ironicのソフトパワーオフタイムアウトの延長
+
+ハードウェアインスペクション中、Ironicは次のステップに進む前に`BareMetalHost`のソフトパワーオフ（正常なシャットダウン）を要求します。シャットダウンに通常より時間がかかるサーバーでは、このステップがタイムアウトし、インスペクションが失敗する可能性があります。
+
+[NOTE]
+====
+この設定はデフォルトでは不要であり、インスペクション中にパワーオフのタイムアウトが確認された場合にのみ適用してください。
+====
+
+これが発生した場合は、Metal^3^チャートの値を以下のように設定して（例として300秒を使用）、`ironic`デプロイメントの`OS_CONDUCTOR__SOFT_POWER_OFF_TIMEOUT`環境変数をデフォルト値から増やしてください。
+
+[,yaml]
+----
+metal3-ironic:
+  ironicExtraEnv:
+    OS_CONDUCTOR__SOFT_POWER_OFF_TIMEOUT: "300"
+----
+
+この値は、`ironic` `ConfigMap`に直接パッチを適用し、`ironic`デプロイメントを再起動することで、Helmアップグレードを行わずに実行中のデプロイメントに適用することもできます。
+
+[,bash]
+----
+kubectl patch cm -n metal3-system ironic --type merge -p '{"data":{"OS_CONDUCTOR__SOFT_POWER_OFF_TIMEOUT":"300"}}'
+kubectl rollout restart deploy -n metal3-system metal3-metal3-ironic
+kubectl rollout status deploy -n metal3-system metal3-metal3-ironic
+----
+
+[IMPORTANT]
+====
+このように適用された`ConfigMap`パッチは、チャートの値にも同じ値が設定されていない限り、Metal^3^チャートの次回のHelmアップグレードによって元に戻されます。
+====
